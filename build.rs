@@ -1,6 +1,6 @@
 fn main() {
     // The launcher draws its own controls; a std-widgets style is still needed
-    // for ScrollView and for Palette.color-scheme, which follows the system.
+    // for Palette.color-scheme, which follows the system.
     // The UI tests find elements through debug info, which a release leaves
     // out unless SLINT_EMIT_DEBUG_INFO asks, as for a bundle driven by
     // dango-ui. This setting overrides that variable, so it is read here.

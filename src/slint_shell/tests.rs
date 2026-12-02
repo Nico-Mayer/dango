@@ -416,6 +416,31 @@ mod theme {
         assert_eq!(theme.get_dark_colors(), theme.get_builtin_light());
     }
 
+    fn thumb(h: &Harness) -> ElementHandle {
+        ElementHandle::find_by_element_id(&h.ui, "ScrollView::thumb")
+            .find(|thumb| thumb.size().height > 0.0)
+            .expect("a scrollbar thumb")
+    }
+
+    #[test]
+    fn a_list_that_fits_has_no_scrollbar_thumb() {
+        let h = Harness::root(results(3));
+        assert!(
+            ElementHandle::find_by_element_id(&h.ui, "ScrollView::thumb")
+                .all(|thumb| thumb.size().height == 0.0)
+        );
+    }
+
+    #[test]
+    fn the_scrollbar_thumb_follows_the_list() {
+        let h = Harness::root(results(30));
+        let top = thumb(&h).absolute_position().y;
+        for _ in 0..20 {
+            h.arrow_down();
+        }
+        assert!(thumb(&h).absolute_position().y > top);
+    }
+
     #[test]
     fn a_file_theme_keeps_the_layout() {
         let h = Harness::root(results(3));

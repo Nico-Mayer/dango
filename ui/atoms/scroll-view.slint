@@ -1,0 +1,81 @@
+import { Theme } from "../theme.slint";
+
+/// A vertical scroll area whose bar takes its colours from the theme.
+/// std-widgets' ScrollView draws its bar from its own palette, which follows
+/// the operating system, not the theme. Same property names, so a view can
+/// use either.
+export component ScrollView {
+    out property <length> visible-width <=> flickable.width;
+    out property <length> visible-height <=> flickable.height;
+    in-out property <length> content-width <=> flickable.content-width;
+    in-out property <length> content-height <=> flickable.content-height;
+    in-out property <length> content-y <=> flickable.content-y;
+
+    property <length> maximum: max(0px, flickable.content-height - flickable.height);
+    property <length> inset: 16px;
+    property <length> track: root.height - 2 * root.inset;
+
+    min-height: 50px;
+    min-width: 50px;
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    preferred-height: 100%;
+    preferred-width: 100%;
+
+    flickable := Flickable {
+        mouse-drag-pan-enabled: false;
+        width: parent.width;
+        height: parent.height;
+
+        @children
+    }
+
+    bar := Rectangle {
+        property <length> size: touch.has-hover || touch.pressed ? 6px : 2px;
+
+        x: parent.width - self.width;
+        width: 14px;
+        height: parent.height;
+        visible: root.maximum > 0;
+        border-radius: 7px;
+        background: touch.has-hover || touch.pressed ? Theme.hover : transparent;
+
+        animate size {
+            duration: 150ms;
+            easing: ease-out;
+        }
+
+        thumb := Rectangle {
+            x: parent.width - 4px - self.width;
+            y: root.maximum <= 0 ? root.inset : root.inset + (root.track - self.height) * (-root.content-y / root.maximum);
+            width: bar.size;
+            height: root.maximum <= 0 ? 0px : max(16px, root.track * flickable.height / flickable.content-height);
+            border-radius: self.width / 2;
+            background: Theme.input;
+        }
+
+        touch := TouchArea {
+            property <length> pressed-content-y;
+            property <length> pressed-mouse-y;
+
+            pointer-event(event) => {
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    self.pressed-content-y = root.content-y;
+                    self.pressed-mouse-y = self.mouse-y;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.content-y = -max(0px, min(root.maximum, -self.pressed-content-y + (self.mouse-y - self.pressed-mouse-y) * (root.maximum / (root.track - thumb.height))));
+                }
+            }
+            scroll-event(event) => {
+                if event.delta-y != 0 {
+                    root.content-y = max(-root.maximum, min(0px, root.content-y + event.delta-y));
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+}
