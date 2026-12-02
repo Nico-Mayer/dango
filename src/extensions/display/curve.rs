@@ -70,7 +70,9 @@ fn sun_times(
     ))
 }
 
-/// Yesterday's, today's, and tomorrow's points around `now`, in time order.
+/// The points of the days around `now`, in time order. Two days each way: a
+/// sun point's offset can carry it into the next or the previous day, and the
+/// curve must still reach from one whole day before `now` to one after.
 /// Points on the same instant keep the order they were written in.
 pub fn window(
     schedule: &ScheduleTable,
@@ -78,16 +80,14 @@ pub fn window(
     offset_on: &dyn Fn(Date) -> UtcOffset,
 ) -> Vec<Point> {
     let today = now.to_offset(offset_on(now.date())).date();
-    let mut points: Vec<Point> = [today.previous_day(), Some(today), today.next_day()]
-        .into_iter()
-        .flatten()
+    let mut points: Vec<Point> = (-2..=2)
+        .filter_map(|days| today.checked_add(Duration::days(days)))
         .flat_map(|day| resolve(schedule, day, offset_on(day)))
         .collect();
     points.sort_by_key(|point| point.at);
     points
 }
 
-/// The curve's level at `now`, for points in time order.
 pub fn level_at(points: &[Point], now: OffsetDateTime) -> Option<u8> {
     let after = points.partition_point(|point| point.at <= now);
     let before = after.checked_sub(1).and_then(|index| points.get(index));
@@ -316,6 +316,17 @@ pub(super) mod tests {
         assert_eq!(at(datetime!(2026-12-02 14:30 UTC)), Some(60));
         assert_eq!(at(datetime!(2026-12-02 16:59:59 UTC)), Some(40));
         assert_eq!(at(datetime!(2026-12-02 17:00 UTC)), Some(60));
+    }
+
+    #[test]
+    fn a_sun_point_carried_past_midnight_still_shapes_the_night() {
+        let curve = schedule(&[("sunset+8h", 20), ("05:00", 60)]);
+        let summer = |_: Date| offset!(+2);
+        let at = |now| level_at(&window(&curve, now, &summer), now).unwrap();
+        let before_midnight = at(datetime!(2026-06-21 23:59 +2));
+        let after_midnight = at(datetime!(2026-06-22 00:01 +2));
+        assert!(before_midnight.abs_diff(after_midnight) <= 1);
+        assert!((50..58).contains(&at(datetime!(2026-06-22 02:00 +2))));
     }
 
     #[test]
