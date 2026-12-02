@@ -1,9 +1,15 @@
 //! The `display` built-in: brightness steps for external monitors over DDC/CI.
 
+mod curve;
+mod schedule;
+
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use time::OffsetDateTime;
+
 use crate::config::{BrightnessTarget, Config};
-use crate::extension::{CommandDecl, Extension, InvocationMode, Manifest, NAMED_ICON};
+use crate::extension::{CommandDecl, Extension, InvocationMode, Manifest, Service, NAMED_ICON};
 use crate::invocation::{Command, InvocationContext, Outcome};
 use crate::platform::{BrightnessMonitors, Level, Monitor};
 
@@ -30,6 +36,9 @@ pub struct Presses {
     bus: Mutex<()>,
     /// Signed tenths not yet applied.
     pending: Mutex<i32>,
+    /// When a brightness command last changed a monitor. The schedule holds
+    /// off from then until its curve next moves on.
+    manual: Mutex<Option<OffsetDateTime>>,
 }
 
 /// The value a step of `tenths` tenths of the monitor's own range moves to,
@@ -70,6 +79,7 @@ pub struct DisplayExtension {
     monitors: Arc<dyn BrightnessMonitors>,
     config: Arc<RwLock<Config>>,
     presses: Arc<Presses>,
+    schedule_loops: Arc<AtomicUsize>,
 }
 
 impl DisplayExtension {
@@ -79,6 +89,7 @@ impl DisplayExtension {
             monitors,
             config,
             presses: Arc::default(),
+            schedule_loops: Arc::default(),
         }
     }
 }
@@ -86,6 +97,18 @@ impl DisplayExtension {
 impl Extension for DisplayExtension {
     fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// A new service with its own stop flag on every activation, so a loop
+    /// still winding down after a stop is not revived by the next start.
+    fn services(&self) -> Vec<Arc<dyn Service>> {
+        vec![Arc::new(schedule::ScheduleService {
+            monitors: self.monitors.clone(),
+            config: self.config.clone(),
+            presses: self.presses.clone(),
+            running: Arc::new(AtomicBool::new(false)),
+            loops: self.schedule_loops.clone(),
+        })]
     }
 
     fn command(&self, command_id: &str) -> Option<Arc<dyn Command>> {
@@ -131,7 +154,7 @@ pub(crate) fn manifest() -> Manifest {
             ),
         ],
         root_items: false,
-        services: false,
+        services: true,
     }
 }
 
@@ -183,6 +206,9 @@ impl Command for BrightnessStep {
             BrightnessTarget::Pointer => self.monitors.under_pointer(),
         };
         let outcome = step_all(monitors, tenths, &mut |line| crate::log::append(&line));
+        if outcome.is_ok() {
+            *lock(&self.presses.manual) = Some(OffsetDateTime::now_utc());
+        }
         ctx.report(match outcome {
             Ok(message) => Outcome::Success(Some(message)),
             Err(message) => Outcome::Failure(message.into()),
@@ -234,23 +260,45 @@ mod tests {
     use super::*;
     use crate::invocation::Sink;
     use crate::platform::MonitorError;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     #[derive(Clone)]
-    enum Answer {
+    pub(in crate::extensions::display) enum Answer {
         Level(Arc<Mutex<u16>>),
         Silent,
         Refuses(u16),
     }
 
-    struct FakeMonitor(Answer);
+    #[derive(Clone)]
+    pub(in crate::extensions::display) struct Spec {
+        pub answer: Answer,
+        pub name: String,
+        pub maximum: u16,
+    }
+
+    impl From<Answer> for Spec {
+        fn from(answer: Answer) -> Self {
+            Self {
+                answer,
+                name: "Fake".into(),
+                maximum: 100,
+            }
+        }
+    }
+
+    struct FakeMonitor {
+        spec: Spec,
+        calls: Arc<AtomicUsize>,
+    }
 
     impl Monitor for FakeMonitor {
         fn name(&self) -> &str {
-            "Fake"
+            &self.spec.name
         }
         fn brightness(&mut self) -> Result<Level, MonitorError> {
-            let value = match &self.0 {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let value = match &self.spec.answer {
                 Answer::Level(level) => *level.lock().unwrap(),
                 Answer::Silent => return Err(MonitorError("timeout".into())),
                 Answer::Refuses(value) => *value,
@@ -259,11 +307,12 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
             Ok(Level {
                 value,
-                maximum: 100,
+                maximum: self.spec.maximum,
             })
         }
         fn set_brightness(&mut self, value: u16) -> Result<(), MonitorError> {
-            match &self.0 {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            match &self.spec.answer {
                 Answer::Level(level) => {
                     *level.lock().unwrap() = value;
                     Ok(())
@@ -273,31 +322,44 @@ mod tests {
         }
     }
 
-    struct FakeMonitors {
-        answers: Vec<Answer>,
-        pointer: Mutex<usize>,
+    pub(in crate::extensions::display) struct FakeMonitors {
+        pub specs: Mutex<Vec<Spec>>,
+        pub pointer: Mutex<usize>,
+        /// Every read and write asked of any monitor.
+        pub calls: Arc<AtomicUsize>,
     }
 
     impl FakeMonitors {
         fn new(answers: Vec<Answer>) -> Self {
+            Self::of(answers.into_iter().map(Spec::from).collect())
+        }
+
+        pub fn of(specs: Vec<Spec>) -> Self {
             Self {
-                answers,
+                specs: Mutex::new(specs),
                 pointer: Mutex::new(0),
+                calls: Arc::default(),
             }
+        }
+
+        fn monitor(&self, spec: &Spec) -> Box<dyn Monitor> {
+            Box::new(FakeMonitor {
+                spec: spec.clone(),
+                calls: self.calls.clone(),
+            })
         }
     }
 
     impl BrightnessMonitors for FakeMonitors {
         fn external(&self) -> Vec<Box<dyn Monitor>> {
-            self.answers
-                .iter()
-                .map(|answer| Box::new(FakeMonitor(answer.clone())) as Box<dyn Monitor>)
-                .collect()
+            let specs = self.specs.lock().unwrap();
+            specs.iter().map(|spec| self.monitor(spec)).collect()
         }
         fn under_pointer(&self) -> Vec<Box<dyn Monitor>> {
-            self.answers
+            let specs = self.specs.lock().unwrap();
+            specs
                 .get(*self.pointer.lock().unwrap())
-                .map(|answer| Box::new(FakeMonitor(answer.clone())) as Box<dyn Monitor>)
+                .map(|spec| self.monitor(spec))
                 .into_iter()
                 .collect()
         }
@@ -333,7 +395,7 @@ mod tests {
         (outcome, lines)
     }
 
-    fn at(value: u16) -> (Answer, Arc<Mutex<u16>>) {
+    pub(in crate::extensions::display) fn at(value: u16) -> (Answer, Arc<Mutex<u16>>) {
         let level = Arc::new(Mutex::new(value));
         (Answer::Level(level.clone()), level)
     }
@@ -513,6 +575,157 @@ mod tests {
         press_once(&monitors, &config, Direction::Up);
         assert_eq!(*a_level.lock().unwrap(), 70);
         assert_eq!(*b_level.lock().unwrap(), 60);
+    }
+
+    #[test]
+    fn a_press_that_changes_a_monitor_marks_a_manual_change() {
+        let (answer, _) = at(50);
+        let monitors: Arc<dyn BrightnessMonitors> = Arc::new(FakeMonitors::new(vec![answer]));
+        let presses = Arc::new(Presses::default());
+        press(&monitors, &presses, Direction::Up).join().unwrap();
+        assert!(lock(&presses.manual).is_some());
+    }
+
+    #[test]
+    fn a_failed_command_does_not_pause_the_schedule() {
+        let monitors: Arc<dyn BrightnessMonitors> =
+            Arc::new(FakeMonitors::new(vec![Answer::Silent]));
+        let presses = Arc::new(Presses::default());
+        let outcome = press(&monitors, &presses, Direction::Up).join().unwrap();
+        assert_eq!(outcome, Some(Outcome::Failure(NO_MONITOR.into())));
+        assert!(lock(&presses.manual).is_none());
+    }
+
+    /// A ramp whose points are hours away from now, whenever the test runs.
+    fn ramp_around_now() -> crate::config::ScheduleTable {
+        let hour = i64::from(OffsetDateTime::now_utc().hour());
+        let table = format!(
+            r#"
+            latitude = 50.1
+            longitude = 8.7
+            curve = [{{ at = "{:02}:00", percent = 10 }}, {{ at = "{:02}:00", percent = 90 }}]
+            scale-percent = {{ "Fake" = 80 }}
+            "#,
+            (hour + 6) % 24,
+            (hour + 18) % 24
+        );
+        toml::from_str(&table).unwrap()
+    }
+
+    #[test]
+    fn a_press_on_one_monitor_pauses_the_schedule_for_all() {
+        let (a, a_level) = at(50);
+        let (b, b_level) = at(50);
+        let monitors = Arc::new(FakeMonitors::new(vec![a, b]));
+        let presses = Arc::new(Presses::default());
+        let curve = ramp_around_now();
+        let mut state = schedule::State::default();
+        let mut run = |now| {
+            let clock = schedule::Clock {
+                now,
+                offset_on: &|_| time::UtcOffset::UTC,
+            };
+            schedule::tick(
+                &mut state,
+                &presses,
+                Some(&curve),
+                &clock,
+                monitors.as_ref(),
+                &mut |_| {},
+            );
+        };
+        run(OffsetDateTime::now_utc());
+        let followed = *b_level.lock().unwrap();
+        assert_ne!(followed, 50, "the schedule set the level first");
+
+        let dynamic: Arc<dyn BrightnessMonitors> = monitors.clone();
+        press_with(&dynamic, &following_the_pointer(), &presses, Direction::Up)
+            .join()
+            .unwrap();
+        let pressed = *a_level.lock().unwrap();
+        run(OffsetDateTime::now_utc() + time::Duration::hours(2));
+        assert_eq!(*a_level.lock().unwrap(), pressed);
+        assert_eq!(*b_level.lock().unwrap(), followed);
+    }
+
+    #[test]
+    fn a_brightness_command_ignores_the_scale() {
+        let (answer, level) = at(40);
+        let monitors = Arc::new(FakeMonitors::new(vec![answer]));
+        let mut config = Config::default();
+        config.display.schedule = Some(ramp_around_now());
+        let config = Arc::new(RwLock::new(config));
+        let outcome = press_once(&monitors, &config, Direction::Up);
+        assert_eq!(*level.lock().unwrap(), 50);
+        assert_eq!(
+            outcome,
+            Some(Outcome::Success(Some("Brightness set to 50%".into())))
+        );
+    }
+
+    struct Switch(AtomicBool);
+
+    impl crate::extension::EnabledStore for Switch {
+        fn is_enabled(&self, _: &str) -> bool {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+
+    fn settles_at(loops: &AtomicUsize, wanted: usize) -> bool {
+        for _ in 0..200 {
+            if loops.load(Ordering::SeqCst) == wanted {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    fn extension() -> DisplayExtension {
+        DisplayExtension::new(Arc::new(FakeMonitors::new(vec![])), Arc::default())
+    }
+
+    #[test]
+    fn the_schedule_runs_while_the_extension_is_enabled() {
+        let extension = Arc::new(extension());
+        let loops = extension.schedule_loops.clone();
+        let switch = Arc::new(Switch(AtomicBool::new(true)));
+        let mut host = crate::extension::ExtensionHost::new(switch.clone());
+        assert!(host.register(extension).unwrap().is_clean());
+        assert!(settles_at(&loops, 1));
+
+        switch.0.store(false, Ordering::SeqCst);
+        host.reload_enabled();
+        assert!(settles_at(&loops, 0), "disabling stops the schedule");
+
+        switch.0.store(true, Ordering::SeqCst);
+        host.reload_enabled();
+        assert!(settles_at(&loops, 1));
+        switch.0.store(false, Ordering::SeqCst);
+        host.reload_enabled();
+        assert!(settles_at(&loops, 0));
+    }
+
+    #[test]
+    fn a_stopped_loop_is_not_revived_by_the_next_start() {
+        let extension = extension();
+        let first = extension.services().remove(0);
+        first.start().unwrap();
+        first.stop();
+        let second = extension.services().remove(0);
+        second.start().unwrap();
+        assert!(
+            settles_at(&extension.schedule_loops, 1),
+            "the first loop ended"
+        );
+        second.stop();
+        assert!(settles_at(&extension.schedule_loops, 0));
+    }
+
+    #[test]
+    fn the_extension_declares_its_service() {
+        assert!(manifest().services);
+        assert_eq!(extension().services().len(), 1);
     }
 
     #[test]

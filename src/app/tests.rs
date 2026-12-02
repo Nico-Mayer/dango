@@ -572,6 +572,23 @@ async fn quitting_releases_the_hotkeys_and_quits_the_shell() {
 }
 
 #[tokio::test]
+async fn a_schedule_that_cannot_be_read_keeps_the_last_good_one() {
+    const GOOD: &str = r#"
+        [display.schedule]
+        latitude = 50.1
+        longitude = 8.7
+        curve = [{ at = "noon", percent = 70 }]
+    "#;
+    let (core, _) = core("");
+    core.apply_config_reload(Config::parse(GOOD));
+    core.apply_config_reload(Config::parse(&GOOD.replace("noon", "dusk")));
+    let shared = core.config.shared();
+    let schedule = shared.read().unwrap().display.schedule.clone().unwrap();
+    assert_eq!(schedule.curve[0].at.to_string(), "noon");
+    assert!(core.tray().config_error);
+}
+
+#[tokio::test]
 async fn a_refused_launcher_hotkey_on_reload_keeps_the_old_one_and_reports_it() {
     let refused = HotKey::new(Some(Modifiers::CONTROL), Code::Space);
     let (core, _) = core_with_grab(
