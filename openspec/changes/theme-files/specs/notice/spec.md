@@ -20,7 +20,7 @@ Assistive technology SHALL be told the text and whether it reports a failure.
 - **WHEN** the notice reports a copy
 - **THEN** it shows a dot in the done role and "Copied to clipboard"
 
-#### Scenario: The notice follows the active theme
+#### Scenario: The notice follows the system theme
 
 - **WHEN** the config has no `theme` setting and the operating system switches
   between dark and light
