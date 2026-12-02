@@ -7,47 +7,13 @@ is one shell around one view and reads like every other.
 
 ## Requirements
 
-### Requirement: The theme follows the operating system
-
-Dango SHALL have two themes, Graphite, which is dark, and Paper, which is light,
-and SHALL show the one that matches the operating system's appearance setting.
-When the setting changes, the launcher SHALL use the new theme the next time it
-is painted, without a restart. Dango SHALL NOT read or create a theme file, and
-SHALL NOT offer a theme picker.
-
-#### Scenario: Dark appearance on Windows
-
-- **WHEN** Windows is set to the dark app mode and the launcher is shown
-- **THEN** the launcher uses the Graphite theme
-
-#### Scenario: Light appearance on Windows
-
-- **WHEN** Windows is set to the light app mode and the launcher is shown
-- **THEN** the launcher uses the Paper theme
-
-#### Scenario: Dark appearance on macOS
-
-- **WHEN** macOS is set to the dark appearance and the launcher is shown
-- **THEN** the launcher uses the Graphite theme
-
-#### Scenario: Light appearance on macOS
-
-- **WHEN** macOS is set to the light appearance and the launcher is shown
-- **THEN** the launcher uses the Paper theme
-
-#### Scenario: The setting changes while Dango runs
-
-- **WHEN** the operating system's appearance changes while Dango is running and
-  the user then shows the launcher
-- **THEN** the launcher uses the matching theme without Dango being restarted
-
 ### Requirement: Dango's own colours come from the active theme
 
 Every colour Dango draws itself, its surfaces, text, lines, and marks, SHALL
-come from the active theme. Content brings its own colours and keeps them:
-application icons, favicons, image previews, and colour tiles a command
-declares. The two themes SHALL differ only in colour, never in the size or
-position of any part.
+come from the active theme, which `themes` selects. Content brings its own
+colours and keeps them: application icons, favicons, image previews, and
+colour tiles a command declares. Themes SHALL differ only in colour, never in
+the size or position of any part.
 
 #### Scenario: Switching theme changes Dango's colours
 
@@ -64,6 +30,12 @@ position of any part.
 
 - **WHEN** the same results are shown once in the dark theme and once in the
   light theme
+- **THEN** every part has the same size and position in both
+
+#### Scenario: A theme from a file keeps the layout
+
+- **WHEN** the same results are shown once in a built-in theme and once in a
+  theme from a file
 - **THEN** every part has the same size and position in both
 
 ### Requirement: Text uses the bundled type faces

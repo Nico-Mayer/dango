@@ -13,10 +13,11 @@ feels part of one design and a new file has rules to follow.
 
 Every file the user reads or edits SHALL be a TOML file in the config
 directory described in `configuration`, honouring `$DANGO_CONFIG_DIR`. The
-files SHALL be `config.toml`, `snippets.toml`, `quicklinks.toml`, and
-`auth.toml`. Dango SHALL NOT read any other file there as user data. The
-`extensions` folder holds extension code, which `js-extensions` describes, and
-is not user data: the rules of this specification SHALL NOT apply to it.
+files SHALL be `config.toml`, `snippets.toml`, `quicklinks.toml`, `auth.toml`,
+and the theme files, `themes/<id>.toml`, which `themes` describes. Dango SHALL
+NOT read any other file there as user data. The `extensions` folder holds
+extension code, which `js-extensions` describes, and is not user data: the
+rules of this specification SHALL NOT apply to it.
 
 #### Scenario: The four files
 
@@ -28,7 +29,7 @@ is not user data: the rules of this specification SHALL NOT apply to it.
 #### Scenario: The override relocates every file
 
 - **WHEN** `$DANGO_CONFIG_DIR` is set
-- **THEN** all four files are read from that directory
+- **THEN** all four files and the `themes` folder are read from that directory
 
 #### Scenario: Extension files are not user files
 
@@ -36,13 +37,27 @@ is not user data: the rules of this specification SHALL NOT apply to it.
 - **THEN** Dango neither requires a schema for them nor writes a `#:schema`
   header into them
 
+#### Scenario: Theme files are user files
+
+- **WHEN** the config directory holds `themes/nord.toml` and the config names
+  the theme `nord`
+- **THEN** Dango reads that file as a theme
+
+#### Scenario: Other files in the themes folder are not read
+
+- **WHEN** the `themes` folder holds `notes.txt` or `nord.json`
+- **THEN** Dango does not read them
+
 ### Requirement: Each file has a schema an editor can find
 
-Every user file SHALL have a JSON Schema at `.schemas/<name>.schema.json` in
-the config directory, where `<name>` is the file's name without `.toml`. A
-file Dango creates SHALL begin with `#:schema ./.schemas/<name>.schema.json`,
+Every user file SHALL have a JSON Schema in `.schemas` in the config
+directory. For a file in the config directory itself it SHALL be
+`.schemas/<name>.schema.json`, where `<name>` is the file's name without
+`.toml`. All theme files SHALL share `.schemas/theme.schema.json`. A file
+Dango creates SHALL begin with `#:schema ./.schemas/<name>.schema.json`,
 the comment TOML language servers read to find a schema, and SHALL NOT need a
-key to point at it.
+key to point at it. A theme file, which the user creates, points at its schema
+with `#:schema ../.schemas/theme.schema.json`.
 
 #### Scenario: A created file points at its schema
 
@@ -60,6 +75,12 @@ key to point at it.
 - **WHEN** a user file with its `#:schema` line is opened in an editor whose TOML language server honours `#:schema`
 - **THEN** the editor offers the known keys and flags a key the schema rejects
 
+#### Scenario: Every theme file uses one schema
+
+- **WHEN** `themes/nord.toml` and `themes/latte.toml` each begin with
+  `#:schema ../.schemas/theme.schema.json`
+- **THEN** an editor checks both against the same schema
+
 ### Requirement: Keys and values follow one style
 
 In every user file, every key Dango defines SHALL be lowercase kebab-case. A
@@ -76,7 +97,9 @@ table with `macos` and `windows` keys.
 ### Requirement: An absent key means the default
 
 In every user file, a key left out SHALL mean its built-in default. No file
-SHALL have an empty value or placeholder that means "default" or "off".
+SHALL have an empty value or placeholder that means "default" or "off". The
+colour roles of a theme file are the one exception: a theme has no default
+colours, so `themes` requires every role.
 
 #### Scenario: A quicklink without a browser
 
@@ -87,6 +110,11 @@ SHALL have an empty value or placeholder that means "default" or "off".
 
 - **WHEN** a snippet entry has no `keyword` key
 - **THEN** the snippet has no keyword
+
+#### Scenario: A theme without a role
+
+- **WHEN** a theme file leaves out a colour role
+- **THEN** the role takes no default and the theme is invalid
 
 ### Requirement: Named entries are tables keyed by their id
 
@@ -132,12 +160,12 @@ errors, and SHALL be kept when Dango writes the file.
 ### Requirement: Each file has one owner
 
 Each user file SHALL be either user-owned or shared. Dango SHALL NOT change an
-existing user-owned file: `config.toml` and `auth.toml`. Its only write to
-one SHALL be creating a missing `config.toml` when the user opens it (see
-`system-commands`, "Open config file"). Dango MAY write a shared file,
-`snippets.toml` and `quicklinks.toml`, and its write SHALL keep the user's
-comments, the order of entries, unknown keys, and every entry it did not
-change.
+existing user-owned file: `config.toml`, `auth.toml`, and every theme file.
+Its only write to one SHALL be creating a missing `config.toml` when the user
+opens it (see `system-commands`, "Open config file"). Dango SHALL NOT create a
+theme file. Dango MAY write a shared file, `snippets.toml` and
+`quicklinks.toml`, and its write SHALL keep the user's comments, the order of
+entries, unknown keys, and every entry it did not change.
 
 #### Scenario: Settings are never written back
 
@@ -156,12 +184,17 @@ change.
 - **WHEN** the user edits the second of three quicklinks from the launcher
 - **THEN** the three entries keep their order in the file
 
+#### Scenario: A theme file is never written
+
+- **WHEN** Dango runs with a theme file in use, valid or not
+- **THEN** the file's content is the same as the user last saved it
+
 ### Requirement: Edits apply live
 
-Dango SHALL watch `config.toml`, `snippets.toml`, and `quicklinks.toml` and
-apply a change without a restart. `auth.toml` SHALL be read each time a key
-is needed, so a change to it also applies without a restart. Dango's own
-writes SHALL NOT be treated as edits to react to.
+Dango SHALL watch `config.toml`, `snippets.toml`, `quicklinks.toml`, and the
+theme files, and apply a change without a restart. `auth.toml` SHALL be read
+each time a key is needed, so a change to it also applies without a restart.
+Dango's own writes SHALL NOT be treated as edits to react to.
 
 #### Scenario: Editing the config file re-applies it
 
@@ -183,15 +216,21 @@ writes SHALL NOT be treated as edits to react to.
 - **WHEN** Dango creates `config.toml` or writes `snippets.toml` itself
 - **THEN** it does not re-apply its own write as though the user had edited it
 
+#### Scenario: Editing a theme file re-applies it
+
+- **WHEN** the user saves a theme file the `theme` setting names while Dango
+  is running
+- **THEN** the launcher uses the new colours without restarting Dango
+
 ### Requirement: A bad file is reported, never fatal
 
-A user file is invalid when it is not valid TOML or a known key has a value of
-the wrong type or outside the values it allows. An unreadable or invalid file
-SHALL NOT crash Dango. Dango SHALL keep what last loaded cleanly, or the
-defaults if nothing has, and SHALL log the file's name, the line, and what is
-wrong. A watched file's problem SHALL show in the tray; `ai-providers` says
-how a bad `auth.toml` shows. Dango SHALL NOT write a shared file while it is
-invalid.
+A user file is invalid when it is not valid TOML, a known key has a value of
+the wrong type or outside the values it allows, or, for a theme file, a colour
+role is missing. An unreadable or invalid file SHALL NOT crash Dango. Dango
+SHALL keep what last loaded cleanly, or the defaults if nothing has, and SHALL
+log the file's name, the line, and what is wrong. A watched file's problem
+SHALL show in the tray; `ai-providers` says how a bad `auth.toml` shows. Dango
+SHALL NOT write a shared file while it is invalid.
 
 #### Scenario: An invalid config keeps the last good configuration
 
@@ -230,6 +269,12 @@ invalid.
 - **WHEN** `snippets.toml` does not parse and the user creates a snippet
 - **THEN** the snippet is refused with a message to fix the file first
 - **AND** the file is unchanged
+
+#### Scenario: A theme file without a role keeps the last good theme
+
+- **WHEN** the user saves the theme file in use with a colour role removed
+- **THEN** Dango keeps the colours that theme had before
+- **AND** the tray shows a problem and `dango.log` names the file and the role
 
 ### Requirement: A missing quicklinks file starts with a web search
 
