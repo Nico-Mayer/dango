@@ -24,6 +24,7 @@ Every setting is optional; anything left out uses its built-in default. Dango ke
 | `screenshots` | object |  |  | Settings for the Screenshots extension. |
 | `snippets` | object |  |  | Settings for the Snippets extension. |
 | `system` | object |  |  | Settings for the System extension. |
+| `theme` | [ThemeSetting](#themesetting) |  |  | The theme to use. One name always shows that theme. A table with `light` and `dark` follows the system. A name is `dark`, `light`, or a file in `themes` without `.toml`. |
 | `updates` | object |  |  | Settings for the Updates extension. |
 | `version` | integer |  |  | The config schema version. Leave it at 1. |
 | `window-management` | object |  |  | Settings for the Window Management extension. |
@@ -294,6 +295,15 @@ Per-command settings, keyed by command id.
 | `open-list` | boolean |  |  | Show the list of suggestions whenever the prompt is empty, not only after you press Down. Escape on an empty prompt then hides the launcher. Default false. |
 | `reset-after-seconds` | integer |  |  | Seconds the launcher keeps what you were doing after it is hidden by the hotkey or by losing focus. Pressing the hotkey again within this time continues where you left off. Default 60. 0 resets to root search at once. |
 
+### ThemeSetting
+
+The theme to use. One name always shows that theme. A table with `light` and `dark` follows the system. A name is `dark`, `light`, or a file in `themes` without `.toml`.
+
+One of:
+
+- string
+- [ThemeTable](#themetable)
+
 ### Provider settings
 
 | Setting | Type | Default | Values | Description |
@@ -342,6 +352,13 @@ A chord is one or more modifiers joined with `+`, then one key, all lowercase. A
 - Keys: a letter, a digit, or one of `space`, `enter`, `return`, `tab`, `escape`, `esc`, `backspace`, `delete`, `del`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `comma`, `period`, `dot`, `slash`, `backslash`, `semicolon`, `quote`, `backquote`, `grave`, `minus`, `equal`, `leftbracket`, `rightbracket`, `f1`, `f2`, `f3`, `f4`, `f5`, `f6`, `f7`, `f8`, `f9`, `f10`, `f11`, `f12`, `f13`, `f14`, `f15`, `f16`, `f17`, `f18`, `f19`, `f20`.
 
 Or an object with a `macos` and a `windows` chord; a missing side means no binding there.
+
+### ThemeTable
+
+| Setting | Type | Default | Values | Description |
+| --- | --- | --- | --- | --- |
+| `dark` | string |  |  | The theme used when the system is dark. |
+| `light` | string |  |  | The theme used when the system is light. |
 
 ### Application name
 

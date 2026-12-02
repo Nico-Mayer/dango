@@ -55,6 +55,11 @@ pub struct Config {
     /// it uses F18, so a hotkey with `f18` does not work while it is on.
     #[serde(default)]
     pub hyperkey: Hyperkey,
+    /// The theme to use. One name always shows that theme. A table with
+    /// `light` and `dark` follows the system. A name is `dark`, `light`, or a
+    /// file in `themes` without `.toml`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<themes::ThemeSetting>,
     /// Settings for the AI extension.
     #[serde(default)]
     pub ai: AiTable,
@@ -462,6 +467,34 @@ mod tests {
         let config = Config::parse(r#"launcher = { display = "primary" }"#).unwrap();
         assert_eq!(config.launcher.display, Some(LauncherDisplay::Primary));
         assert_eq!(Config::parse("").unwrap().launcher.display, None);
+    }
+
+    #[test]
+    fn a_theme_name_parses() {
+        let config = Config::parse(r#"theme = "nord""#).unwrap();
+        assert_eq!(
+            config.theme,
+            Some(themes::ThemeSetting::Name("nord".into()))
+        );
+        assert_eq!(Config::parse("").unwrap().theme, None);
+    }
+
+    #[test]
+    fn a_theme_table_parses_with_defaults() {
+        let config = Config::parse("[theme]\ndark = \"nord\"").unwrap();
+        assert_eq!(
+            config.theme,
+            Some(themes::ThemeSetting::PerAppearance(themes::ThemeTable {
+                light: None,
+                dark: Some("nord".into()),
+            }))
+        );
+    }
+
+    #[test]
+    fn a_theme_of_the_wrong_type_makes_the_config_invalid() {
+        assert!(Config::parse("theme = 3").is_err());
+        assert!(Config::parse("[theme]\ndark = 3").is_err());
     }
 
     #[test]
