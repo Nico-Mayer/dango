@@ -1,0 +1,50 @@
+# Proposal
+
+## Why
+
+Room light changes through the day, so the right monitor brightness does too. Today the user corrects it by hand with the brightness commands several times a day. A schedule the user shapes once does that work and leaves the commands for the odd grey day.
+
+Sun elevation alone is the wrong signal: the author's room has a northeast window, bright in the morning and in shadow after noon. So the user draws the curve, and the sun only moves its anchors through the seasons.
+
+## What Changes
+
+- New optional table `display.schedule` in the config file: `latitude`, `longitude`, and `curve`, a list of points. Absent means off, as today.
+- Each point has `at` (when) and `percent` (brightness). `at` is a clock time (`"23:00"`) or a sun event (`sunrise`, `noon`, `sunset`) with an optional offset (`"sunset-30m"`, `"sunrise+1h"`). Both kinds mix freely in one curve.
+- Brightness moves in a straight line from each point to the next, also over midnight.
+- While Dango runs, the `display` extension keeps every external monitor on the curve, each as a share of its own range. It applies at start, follows ramps as they go, and catches up after the machine sleeps.
+- A brightness command pauses the schedule: the manual level holds until the next curve point from which the level changes. At that point the schedule takes over again.
+- Schedule changes are silent. A monitor that does not answer is logged, never shown.
+- Edits to the table apply without a restart. A bad value makes the config file invalid, reported like any other config problem.
+- Platforms: Windows and macOS. The code is platform-neutral: it uses the monitor access the brightness commands already have.
+
+## Non-goals
+
+- Reacting to real light (clouds, lamps). No sensor, no webcam. Manual presses stay the correction.
+- Detecting changes made with the monitor's own buttons. Only Dango's brightness commands pause the schedule.
+- Per-monitor curves, or a schedule that follows `display.monitors = "pointer"`. One curve for every external monitor.
+- Separate curve files, named curves, or presets. One list in `config.toml`.
+- Curved (eased) interpolation. Straight lines between points.
+- Finding the location automatically. The user writes it.
+- Colour temperature or night light.
+- Keeping the pause across a restart of Dango.
+- Commands or UI to turn the schedule on, off, or resume it early.
+- Built-in laptop panels (out of scope for the `display` extension).
+- Linux (out of scope for the project).
+
+## Capabilities
+
+### New Capabilities
+
+- `brightness-schedule`: the `display.schedule` setting, how the curve is read, when Dango changes monitors by itself, and how a manual brightness change pauses it.
+
+### Modified Capabilities
+
+None. The brightness commands keep their own behaviour (`display-brightness`, still in the open `display-brightness` and `brightness-follows-pointer` changes). What a press does to the schedule is a requirement of the new capability.
+
+## Impact
+
+- `src/config/tables.rs`: `DisplayTable` gains `schedule`; new types for the table, a point, and the `at` anchor. Config schema and `docs/config.md` regenerated.
+- `src/extensions/display/`: new module for the curve (resolve points for a day, level at a time, when a pause ends) and a background service that applies it. The brightness step records a manual change. The manifest sets `services: true`.
+- `Cargo.toml`: new crate `sun` (sun event times); `time` gains the `parsing` feature; `humantime` for offsets.
+- No platform code, no manifest contract change, no view protocol change, no UI.
+- Builds on code from the two open brightness changes, which is already on `main`. No archive order between them and this change.

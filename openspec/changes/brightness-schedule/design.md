@@ -1,0 +1,162 @@
+# Design
+
+## Context
+
+See `proposal.md` for why and `specs/brightness-schedule/spec.md` for behaviour. Builds on the code of the open `display-brightness` and `brightness-follows-pointer` changes (see their `design.md`), which is on `main`.
+
+- `src/extensions/display/mod.rs` has the step commands. `BrightnessStep::invoke` takes the bus lock (`Presses.bus`), enumerates monitors fresh, and runs `step_all`. One read or write costs about 60 ms per monitor.
+- `Monitor` is not `Send`: monitors are enumerated, used, and dropped on one thread.
+- The extension already reads the shared `Arc<RwLock<Config>>` on every step. A config reload replaces the config behind it; services are not restarted (`host.reload_enabled()` only starts and stops them with `enabled`).
+- Other built-ins run a service as a loop that sleeps in short slices and checks a stop flag (`games`, `updates`). `updates` measures on the wall clock because a monotonic sleep stops while the machine sleeps.
+- The project uses the `time` crate. `time` 0.3.55 reads the local offset with `localtime_r` on Unix with no thread check (read in the vendored source), so it works in Dango's multi-threaded process on macOS too.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Curve reading (anchors, order, interpolation, wrap, when a pause ends) is pure and covered by `cargo test` with fixed dates, no clock and no monitors.
+- The apply loop is one function of "now" and fake monitors, so every `brightness-schedule` scenario about monitors is a unit test.
+- No platform code and no new OS event source.
+
+**Non-Goals:**
+
+- Caching monitor handles or ranges between ticks.
+- Tracking monitors one by one (see "Applying").
+- Astronomical precision. A minute either way is invisible here.
+
+## Decisions
+
+### Setting: `display.schedule` with a list of points
+
+```toml
+[display.schedule]
+latitude = 50.1
+longitude = 8.7
+curve = [
+  { at = "sunrise-30m", percent = 30 },
+  { at = "sunrise+1h",  percent = 90 },
+  { at = "noon",        percent = 70 },
+  { at = "sunset-1h",   percent = 55 },
+  { at = "sunset+30m",  percent = 30 },
+  { at = "23:00",       percent = 20 },
+]
+```
+
+`DisplayTable` gains `schedule: Option<ScheduleTable>`. `ScheduleTable` has `latitude: f64`, `longitude: f64`, `curve: Vec<CurvePoint>`, all required, and derives `PartialEq` so the service can see an edit. `CurvePoint` has `at: Anchor` and `percent`. `Anchor` is `Clock(time::Time)` or `Sun(SunEvent, offset in minutes)`, read from and written as one string, with a schema `pattern`.
+
+Ranges and the `at` syntax are checked while the file is read (serde), so a bad value fails `Config::parse` and takes the existing "invalid file" path: last good config kept, tray problem, log line. Each check's message starts with the setting's name.
+
+Against `config-files`: keys are kebab-case; the level's key names its unit (`percent`); several values are an array; points have no id, so "named entries are tables" does not apply. Against `configuration`: `display.schedule.curve` then `at` is three keys below the extension table.
+
+Rejected:
+
+- **Points keyed by sun elevation** (`{ sun = -6, percent = 30 }`): the first idea. Morning and evening come out as mirror images, and the author's room (northeast window) is bright in the morning and in shadow after noon.
+- **Clock times only**: no location needed, but sunset moves about five hours over the year in Germany, so the curve would need editing through the seasons.
+- **`day` and `night` levels only**: the two-point case of the curve. A second way to say the same thing.
+- **Separate curve files or named curves**: a new `UserFile`, schema, and watcher for one short list. Inline gets schema, reference, and live reload from the existing config path.
+- **`latitude` and `longitude` optional when no point uses the sun**: needs a check across fields after parsing. Two required numbers cost the user less than that code costs.
+- **`brightness = 30` as the key**: reads well, but `config-files` wants the unit in the key.
+
+### Sun times: the `sun` crate
+
+`sun` 0.3.1 (a port of suncalc) has no dependencies and works in Unix milliseconds: `sun::time_at_phase(unixtime_ms, SunPhase::Sunrise | SunPhase::Sunset, lat, lon, 0.0) -> i64`. That converts to and from `time::OffsetDateTime` in one call each way. It is asked with the local noon of the day wanted, so its "nearest solar day" rounding picks that day.
+
+- `noon` is the midpoint of that day's sunrise and sunset. The crate itself derives sunrise as noon minus (sunset minus noon), so the midpoint is its solar noon exactly.
+- A day without sunrise or sunset: the crate's hour angle is `acos` of a value outside -1 to 1, so `NaN`, which its `from_julian` rounds to 0 (read in the source). A result more than a day away from the asked time counts as "does not happen".
+
+Rejected:
+
+- `sunrise` 3.0.0: returns `Option<DateTime<Utc>>`, which handles the missing-event case more cleanly, but it speaks `chrono` types (only in the lock file through Slint; Dango's own code uses `time`) and has no noon either.
+- `suncalc`, `spa`, `solar-positioning`: seen in the search, not looked into further, since `sun` does the job.
+
+### Reading `at`
+
+- Clock: `time::Time::parse` with `[hour]:[minute]`. Needs `time`'s `parsing` feature, which is off today.
+- Sun: the event name, then optional `+` or `-` and a duration. The duration goes through `humantime::parse_duration` (`30m`, `1h`, `1h30m`). Not in the lock file today; task 1.1 checks in its source that the forms without a space parse before relying on it. If they do not, the two-unit form is small enough to read by hand, and this file then says so.
+
+### Curve maths: one pure module
+
+`src/extensions/display/curve.rs`, no clock, no I/O:
+
+- `resolve(schedule, day, offset) -> Vec<(OffsetDateTime, u8)>`: the day's points as instants. Sun points of an event that does not happen are dropped.
+- The working set is yesterday's, today's, and tomorrow's points, sorted by instant. With one point or more per day, "now" always sits between two of them, so wrapping over midnight needs no special case, and a clock point and a sun point that swap places are just sorted.
+- `level_at(points, now) -> Option<u8>`: straight line between the two neighbours, rounded to a whole percent. `None` only when no point resolved.
+- `resume_after(points, since) -> Option<OffsetDateTime>`: the first point after `since` whose level differs from the next point's.
+
+Local time: the offset for each day comes from `UtcOffset::local_offset_at`, so a clock point stays on the wall clock across a daylight saving change. If the offset cannot be read, the service logs once and uses UTC, as the existing `now_local` callers do.
+
+### The pause rule: "the next point from which the level changes"
+
+The author chose: a manual change wins until the next ramp starts, also when the press lands in a ramp (then the rest of that ramp is skipped). With free points, "a ramp starts" is a point whose level differs from the next point's. This one rule gives both chosen cases, and works for a curve without any flat stretch, such as the example above, where it means "until the next point".
+
+The step command only stores when it ran: after a successful `step_all`, still holding the bus lock, it writes `now` into a shared `Mutex<Option<OffsetDateTime>>`. The service works out the end of the pause from the curve on each tick with `resume_after`. So the step needs no curve, and an edited curve is judged by the new points.
+
+Rejected:
+
+- **"Until the curve leaves a flat stretch"** (the wording from the exploration): never ends on a curve with no flat stretch, and needed a second rule for that.
+- **Work out the resume time at the press**: the step would need the curve and the location, and an edit in between would leave a stale time.
+- **Manual change as an offset on the curve**: no clear moment to drop the offset.
+- **A fixed pause (30 minutes) during ramps**: a second rule and a timer. The author chose one rule.
+- **Blend from the manual level back to the curve**: smoother, but the level then depends on history, not only on the time. A small jump at one point is accepted.
+
+### Applying: a service thread that ticks on the wall clock
+
+`DisplayExtension::services()` returns one `ScheduleService`; the manifest sets `services: true`. Like `games`, it runs a plain thread with a stop flag, because monitors are not `Send` and DDC/CI calls block. The host already stops it when `display` is disabled and starts it when enabled.
+
+Each tick (every 5 seconds; it does no DDC/CI work unless something is due) calls one function, `tick(state, schedule, now, monitors, log)`:
+
+1. No schedule: clear the state, done.
+2. Schedule differs from the one seen last tick: clear the state (pause included), so an edit applies at once.
+3. Paused: if `now` has reached `resume_after`, clear the pause and the applied level; otherwise done.
+4. Target = `level_at(now)`. Equal to the applied level: done. This is what leaves a flat stretch alone.
+5. Take the bus lock, check the pause once more (a press may have landed), enumerate `external()`, and for each monitor read its range and write `round(percent * maximum / 100)`.
+6. If one monitor or more took it, remember the target as applied. If none did, leave it unset and try again at most once a minute.
+
+"Now" is read from the wall clock on every tick, so waking from sleep needs no OS event: the next tick sees a target that differs from the applied level. The first tick runs when the service starts, on its thread, off the startup path.
+
+Failures are logged when the failure state changes (first failure, recovery), not on every retry.
+
+Rejected:
+
+- **A tokio task**: the `Monitor` values cannot cross an await, and the calls block; it would be `spawn_blocking` around the same loop.
+- **OS sleep and wake notifications** (`WM_POWERBROADCAST`, `NSWorkspaceDidWakeNotification`): platform code on both sides for what the wall-clock tick already gives.
+- **Sleeping until the next change is due**: fewer wakeups, but then config edits and wake from sleep each need their own signal.
+- **Tracking each monitor's applied level**: would let one late monitor catch up alone, but monitors have no stable id across enumerations (two of one model share a name). Without it, "retry while any monitor is missing" would rewrite the working monitor on every tick and undo changes made with its buttons. So: retry only while no monitor took the level.
+- **Applying to `under_pointer()` when `display.monitors = "pointer"`**: that setting says which monitor a press means. The schedule has no pointer to follow.
+
+### Contracts and surfaces
+
+- Manifest: `services: true` on a built-in. The field exists; no contract change. No view protocol change.
+- No UI and no design-system part. The schedule shows nothing (`notice` spec: the notice reports outcomes of what the user did).
+
+### Copy
+
+Written with the ux-writing skill and checked against `interface-copy`. Setting descriptions (schema and `docs/config.md`):
+
+- `schedule`: "Sets monitor brightness through the day along a curve. Absent means off. A brightness command holds its level until the next point where the curve changes."
+- `latitude`: "Where you are, in degrees north of the equator. South is negative."
+- `longitude`: "Where you are, in degrees east of Greenwich. West is negative."
+- `curve`: "The points of the curve, in any order. Brightness moves in a straight line from each point to the next, also over midnight."
+- `at`: "When the point falls: a time like "23:00", or sunrise, noon, or sunset with an optional offset like "sunset-30m" or "sunrise+1h"."
+- `percent`: "Brightness at this point, from 0 to 100."
+
+Config problems (log; the tray shows the existing config problem line):
+
+- "at must be a time like "23:00", or sunrise, noon, or sunset with an offset like "sunset-30m""
+- "percent must be from 0 to 100"
+- "latitude must be from -90 to 90"
+- "longitude must be from -180 to 180"
+- "curve needs at least one point"
+
+Log only: "brightness schedule: no monitor answers", "brightness schedule: monitors answer again", and per monitor the existing "brightness: <name> did not answer: <error>" form.
+
+## Risks / Trade-offs
+
+- [The level jumps when a pause ends, by as much as the manual change was] → Accepted by the author. It happens once, at a point of the curve.
+- [A monitor plugged in, or one that woke later than the others, gets the level only at the next change] → On a ramp that is within minutes; on a flat stretch it can be hours. A brightness command fixes it at once. Revisit with per-monitor tracking only if it annoys.
+- [Monitors in standby are asked once a minute through the night] → Reads only, on the service thread. Whether a DDC/CI read wakes any monitor is not known; hand check 4.1 looks for it.
+- [A long ramp makes many small writes: 50 points of level are 50 writes per monitor] → Whether frequent DDC/CI brightness writes wear a monitor's memory is claimed in places and not verified here. A ramp writes far less often than holding the brightness hotkey does.
+- [A Windows laptop panel enumerates and never answers, so with only it attached the service retries every minute for good] → One failed read a minute; logged once.
+- [Editing the curve takes up to one tick to show] → 5 seconds, fine for tuning a curve.
+- [`sun` returns 0 for a missing event rather than an error] → Guarded by the "more than a day away" check and a test at a polar location.
+- [The local offset cannot be read] → Logged once, UTC used; clock points are then off by the offset. Not seen on either platform with `time` 0.3.55.
