@@ -39,7 +39,7 @@
 
 - [x] 7.1 Run `mise run check` and `cargo test`. Verify: both pass with no warning.
 - [ ] 7.2 Windows hand check of the scrollbar, the one thing a test cannot see: with `dango-ui` on a debug build started with `DANGO_CONFIG_DIR` set to a scratch dir, set a static theme whose brightness is opposite to the system and open a list long enough to scroll. Verify with `take_screenshot`: note how the scrollbar looks; if it is in the wrong scheme, open a GitHub issue as the design's risk says.
-- [ ] 7.3 Run the `ponytail-review` skill in a fresh subagent on this change's commits, without the apply context. Verify: the findings are reported to the author, who decides what to fix.
+- [x] 7.3 Run the `ponytail-review` skill in a fresh subagent on this change's commits, without the apply context. Verify: the findings are reported to the author, who decides what to fix.
 
 ## Workflow follow-up
 
