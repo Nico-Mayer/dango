@@ -2,6 +2,24 @@
 
 All notable changes to Dango. Generated from commit history at release time.
 
+## [6.14.0] - 2026-12-02
+
+### Features
+
+- **display:** Add brightness schedule setting
+- **display:** Name Windows monitors as settings do
+- **display:** Follow a brightness curve by day
+
+### Fixes
+
+- **config:** Make the at pattern match its reader
+- **display:** Read the curve over five days
+- **display:** Keep a press made as a pause ends
+- **display:** Skip built-in panels on Windows
+
+### Documentation
+
+- Record monitor name and sun crate facts
 ## [6.13.0] - 2026-12-02
 
 ### Features
