@@ -113,14 +113,17 @@ tray.problems                      -> one line per theme that didn't load
 ```
 
 - `Slot` is `BuiltinLight`, `BuiltinDark`, or `File(ThemeColors)`.
-- `ThemeColors` is a Rust struct with the 19 roles, kebab-case, deriving
-  schemars. The loader reads a struct of optional roles so it can name every
-  missing role at once, then builds `ThemeColors`. Unknown keys and `version`
-  are ignored at run time; the schema is closed to the roles and `version`.
+- `ThemeColors` is a Rust struct with the 19 roles. One `roles!` list gives
+  the struct, the role names with their descriptions, and the loader. The
+  loader reads a struct of optional roles so it can name every missing role
+  at once, then builds `ThemeColors`. Unknown keys and `version` are ignored
+  at run time; the schema is built from the same role list and is closed to
+  the roles and `version`.
+- The previous resolve is the "last good" state: a slot whose theme fails
+  keeps whatever the slot held before, built-in or file.
 - The resolver reads at most two files. The names `dark` and `light` never
   reach the file system.
-- The last good colours per slot live in `Core`, next to the config. A slot
-  whose file fails keeps them; with none it takes that slot's built-in.
+- `Core` keeps the last resolve next to the tray lines it reported.
 - It runs at startup, in `apply_config_reload`, and when something under
   `themes/` changes.
 - Errors are a typed enum (missing file, parse error with line, missing roles
@@ -220,7 +223,12 @@ Schema descriptions, shown by the editor and in `docs/config.md`:
 - `theme.light`: "The theme used when the system is light."
 - `theme.dark`: "The theme used when the system is dark."
 - theme file: "One theme. Every colour is required, as `#rrggbb` or
-  `#rrggbbaa`."
+  `#rrggbbaa`. Save it as `themes/<name>.toml` and name it in `theme` in
+  config.toml."
+- reference headings: "Theme setting", "Theme per appearance", "Built-in
+  themes".
+- reference, under "Built-in themes": "`dark` and `light` need no file. To
+  start your own theme, copy one of them into a file and change the colours."
 - `chrome`: "Fill of the ActionBar."
 - `surface`: "Fill of form controls."
 - `popover`: "Fill of the SearchBar, the card, the action panel, and the

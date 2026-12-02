@@ -197,8 +197,8 @@ next paint.
 ### Requirement: A theme that cannot be used falls back and is reported
 
 When the `theme` setting names a theme whose file is missing or invalid, Dango
-SHALL keep running. For that appearance it SHALL keep the colours last loaded
-cleanly for it, or the built-in theme of that appearance if none were.
+SHALL keep running. For that appearance it SHALL keep the theme it showed
+before, or at startup the built-in theme of that appearance.
 `dango.log` SHALL name the file, the line when there is one, and what is
 wrong, naming every missing role. The tray SHALL show
 `Theme <name> didn't load, see dango.log` until the theme loads.

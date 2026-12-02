@@ -492,6 +492,27 @@ mod tests {
     }
 
     #[test]
+    fn the_readme_theme_examples_parse() {
+        let readme = include_str!("../../README.md").replace("\r\n", "\n");
+        let themes: Vec<_> = readme
+            .split("```toml\n")
+            .skip(1)
+            .filter_map(|rest| rest.split("```").next())
+            .filter_map(|block| Config::parse(block).expect("a README example").theme)
+            .collect();
+        assert_eq!(
+            themes,
+            [
+                themes::ThemeSetting::Name("nord".into()),
+                themes::ThemeSetting::PerAppearance(themes::ThemeTable {
+                    light: Some("latte".into()),
+                    dark: Some("nord".into()),
+                }),
+            ]
+        );
+    }
+
+    #[test]
     fn a_theme_of_the_wrong_type_makes_the_config_invalid() {
         assert!(Config::parse("theme = 3").is_err());
         assert!(Config::parse("[theme]\ndark = 3").is_err());

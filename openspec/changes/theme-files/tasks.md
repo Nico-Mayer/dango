@@ -32,12 +32,12 @@
 
 ## 6. Documentation
 
-- [ ] 6.1 Update `AGENTS.md`: the `Theme` paragraph in the tech stack (names `dark` and `light`, the two colour sets, "Rust passes colour only from a theme file"). Verify: `rg -iw "graphite|paper" AGENTS.md ui src` finds nothing.
-- [ ] 6.2 Add a short theme part to the `README.md` configuration section: the static and the dynamic `theme` shape and one line on `themes/<id>.toml`, linking to `docs/config.md`. Verify: new test `the_readme_theme_examples_parse` reads the two examples from the README and parses them as config.
+- [x] 6.1 Update `AGENTS.md`: the `Theme` paragraph in the tech stack (names `dark` and `light`, the two colour sets, "Rust passes colour only from a theme file"). Verify: `rg -iw "graphite|paper" AGENTS.md ui src` finds nothing.
+- [x] 6.2 Add a short theme part to the `README.md` configuration section: the static and the dynamic `theme` shape and one line on `themes/<id>.toml`, linking to `docs/config.md`. Verify: new test `the_readme_theme_examples_parse` reads the two examples from the README and parses them as config.
 
 ## 7. Integration
 
-- [ ] 7.1 Run `mise run check` and `cargo test`. Verify: both pass with no warning.
+- [x] 7.1 Run `mise run check` and `cargo test`. Verify: both pass with no warning.
 - [ ] 7.2 Windows hand check of the scrollbar, the one thing a test cannot see: with `dango-ui` on a debug build started with `DANGO_CONFIG_DIR` set to a scratch dir, set a static theme whose brightness is opposite to the system and open a list long enough to scroll. Verify with `take_screenshot`: note how the scrollbar looks; if it is in the wrong scheme, open a GitHub issue as the design's risk says.
 - [ ] 7.3 Run the `ponytail-review` skill in a fresh subagent on this change's commits, without the apply context. Verify: the findings are reported to the author, who decides what to fix.
 

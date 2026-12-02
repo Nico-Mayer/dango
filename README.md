@@ -74,6 +74,27 @@ history = { hotkey = "mod+shift+v" }
 
 Every setting is listed in [docs/config.md](docs/config.md).
 
+### Themes
+
+Dango follows the system with a built-in `dark` and `light` theme. To always
+show one theme, name it:
+
+```toml
+theme = "nord"
+```
+
+To follow the system with your own themes, name one for each side:
+
+```toml
+[theme]
+light = "latte"
+dark = "nord"
+```
+
+A theme is a file that gives every colour, such as
+`~/.config/dango/themes/nord.toml`. Both built-in themes are in
+[docs/config.md](docs/config.md#built-in-themes) to copy.
+
 ## More
 
 - [All settings](docs/config.md)
