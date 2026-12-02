@@ -5,6 +5,7 @@ use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use tokio::runtime::Handle;
 
 use super::{Core, Services, ViewRunner, RESULT_LIMIT};
+use crate::config::themes;
 use crate::config::{Config, FileConfig, LauncherDisplay};
 use crate::extension::{Extension, ExtensionHost, HostResolver};
 use crate::extensions::applications::{AppIndex, ApplicationsExtension, FakeIndexer};
@@ -632,6 +633,122 @@ async fn a_clean_reload_keeps_a_reported_problem_on_the_tray() {
     core.report_problem("snippets.toml: broken");
     core.apply_config_reload(Config::parse(""));
     assert!(core.tray().config_error);
+}
+
+/// A theme file under a name no other test uses, in the folder beside the
+/// test config. Removed when dropped.
+struct ThemeFile {
+    name: String,
+    path: std::path::PathBuf,
+}
+
+impl ThemeFile {
+    fn named() -> Self {
+        let name = format!("test-{}", uuid::Uuid::new_v4());
+        let folder = std::env::temp_dir().join(themes::FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(format!("{name}.toml"));
+        Self { name, path }
+    }
+
+    fn valid() -> Self {
+        let file = Self::named();
+        file.write(&[]);
+        file
+    }
+
+    fn write(&self, skip: &[&str]) {
+        let text: String = themes::ROLES
+            .iter()
+            .filter(|(role, _)| !skip.contains(role))
+            .map(|(role, _)| {
+                format!(
+                    "{role} = \"#102030\"
+"
+                )
+            })
+            .collect();
+        std::fs::write(&self.path, text).unwrap();
+    }
+
+    fn setting(&self) -> String {
+        format!("theme = \"{}\"", self.name)
+    }
+
+    fn line(&self) -> String {
+        themes::problem_line(&self.name)
+    }
+}
+
+impl Drop for ThemeFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn from_file(theme: &themes::ResolvedTheme) -> bool {
+    matches!(theme.light, themes::Slot::File(_)) && matches!(theme.dark, themes::Slot::File(_))
+}
+
+#[tokio::test]
+async fn startup_hands_the_theme_to_the_shell() {
+    let file = ThemeFile::valid();
+    let (core, shell) = core(&file.setting());
+    assert!(from_file(shell.themes.lock().unwrap().last().unwrap()));
+    assert!(core.tray().problems.is_empty());
+}
+
+#[tokio::test]
+async fn startup_without_a_theme_setting_hands_over_the_built_ins() {
+    let (_, shell) = core("");
+    assert_eq!(
+        shell.themes.lock().unwrap().last(),
+        Some(&themes::ResolvedTheme::default())
+    );
+}
+
+#[tokio::test]
+async fn a_config_reload_changes_the_theme() {
+    let file = ThemeFile::valid();
+    let (core, shell) = core("");
+    core.apply_config_reload(Config::parse(&file.setting()));
+    assert!(from_file(shell.themes.lock().unwrap().last().unwrap()));
+}
+
+#[tokio::test]
+async fn a_theme_that_didnt_load_gets_a_tray_line() {
+    let file = ThemeFile::named();
+    let (core, shell) = core(&file.setting());
+    assert_eq!(core.tray().problems, vec![file.line()]);
+    assert_eq!(
+        shell.themes.lock().unwrap().last(),
+        Some(&themes::ResolvedTheme::default())
+    );
+}
+
+#[tokio::test]
+async fn a_fixed_theme_clears_its_tray_line() {
+    let file = ThemeFile::named();
+    let (core, shell) = core(&file.setting());
+    file.write(&[]);
+    core.apply_theme();
+    assert!(core.tray().problems.is_empty());
+    assert!(from_file(shell.themes.lock().unwrap().last().unwrap()));
+    assert!(shell
+        .calls()
+        .iter()
+        .any(|call| matches!(call, Call::Tray(tray) if tray.problems.is_empty())));
+}
+
+#[tokio::test]
+async fn a_broken_theme_keeps_the_last_good_one() {
+    let file = ThemeFile::valid();
+    let (core, shell) = core(&file.setting());
+    let handed = shell.themes.lock().unwrap().len();
+    file.write(&["hover"]);
+    core.apply_theme();
+    assert_eq!(shell.themes.lock().unwrap().len(), handed);
+    assert_eq!(core.tray().problems, vec![file.line()]);
 }
 
 #[test]

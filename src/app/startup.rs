@@ -106,6 +106,7 @@ pub fn start(startup: Startup) -> Arc<Core> {
     core.shell.set_tray(&core.tray());
     core.watch_permissions();
     watch_config(&core);
+    watch_themes(&core);
     watch_extensions(&core);
     core
 }
@@ -147,6 +148,25 @@ fn watch_config(core: &Arc<Core>) {
     );
     if !started {
         crate::log::append("config file watching is off; edits need a restart");
+    }
+}
+
+/// Applies a theme file made, saved, or removed, on the main thread.
+fn watch_themes(core: &Arc<Core>) {
+    let weak = Arc::downgrade(core);
+    let started = config::watch::watch_folder(
+        core.config.dir().to_path_buf(),
+        config::themes::FOLDER,
+        move || {
+            let Some(core) = weak.upgrade() else {
+                return;
+            };
+            let shell = core.shell.clone();
+            shell.on_main_thread(Box::new(move || core.apply_theme()));
+        },
+    );
+    if !started {
+        crate::log::append("theme file watching is off; edits need a restart");
     }
 }
 

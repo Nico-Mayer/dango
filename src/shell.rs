@@ -1,6 +1,7 @@
 //! What the core asks of whatever draws the launcher. The core owns every rule;
 //! a shell only puts pixels on screen, moves the window, and runs the tray.
 
+use crate::config::themes::ResolvedTheme;
 use crate::config::LauncherDisplay;
 use crate::platform::Permission;
 use crate::ui::Snapshot;
@@ -17,6 +18,9 @@ pub trait Shell: Send + Sync {
     /// Which display the launcher and the notice open on from now on. Called
     /// from any thread.
     fn set_display(&self, display: LauncherDisplay);
+    /// The colours the launcher and the notice use from now on. Called from
+    /// any thread.
+    fn set_theme(&self, theme: &ResolvedTheme);
     fn on_main_thread(&self, work: Box<dyn FnOnce() + Send>);
     /// Called from any thread.
     fn set_tray(&self, tray: &TrayStatus);
@@ -92,6 +96,7 @@ pub mod testing {
         pub calls: Mutex<Vec<Call>>,
         pub published: Mutex<Vec<Snapshot>>,
         pub display: Mutex<Option<LauncherDisplay>>,
+        pub themes: Mutex<Vec<ResolvedTheme>>,
         queued: Mutex<Option<Vec<Work>>>,
     }
 
@@ -144,6 +149,9 @@ pub mod testing {
         }
         fn set_display(&self, display: LauncherDisplay) {
             *self.display.lock().unwrap() = Some(display);
+        }
+        fn set_theme(&self, theme: &ResolvedTheme) {
+            self.themes.lock().unwrap().push(*theme);
         }
         fn on_main_thread(&self, work: Box<dyn FnOnce() + Send>) {
             let mut queued = self.queued.lock().unwrap();

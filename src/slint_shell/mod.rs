@@ -10,6 +10,7 @@ mod keys;
 mod render;
 #[cfg(test)]
 mod tests;
+mod theme;
 
 #[cfg(test)]
 pub(crate) fn render_headless(snapshot: crate::ui::Snapshot) -> generated::LauncherWindow {
@@ -33,6 +34,7 @@ use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{self, Core, Startup};
+use crate::config::themes::ResolvedTheme;
 use crate::config::LauncherDisplay;
 use crate::extensions::updates;
 use crate::platform::{self, LauncherWindow as PlatformWindow, Permission, RawWindowHandle};
@@ -207,6 +209,20 @@ impl Shell for SlintShell {
 
     fn set_display(&self, display: LauncherDisplay) {
         *self.notice.display.lock().unwrap() = display;
+    }
+
+    fn set_theme(&self, theme: &ResolvedTheme) {
+        let window = self.window.clone();
+        let notice = self.notice.window.clone();
+        let theme = *theme;
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = window.upgrade() {
+                theme::apply(&window.global::<generated::Theme>(), &theme);
+            }
+            if let Some(notice) = notice.upgrade() {
+                theme::apply(&notice.global::<generated::Theme>(), &theme);
+            }
+        });
     }
 
     fn on_main_thread(&self, work: Box<dyn FnOnce() + Send>) {

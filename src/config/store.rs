@@ -33,6 +33,11 @@ impl FileConfig {
         self.config.clone()
     }
 
+    /// The config directory, which also holds the `themes` folder.
+    pub fn dir(&self) -> &std::path::Path {
+        self.path.parent().unwrap_or(std::path::Path::new(""))
+    }
+
     /// The self-write signal, for the watcher to consult.
     pub fn own_write(&self) -> Arc<Mutex<Option<String>>> {
         self.own_write.clone()

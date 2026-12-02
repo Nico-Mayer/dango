@@ -14,6 +14,7 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
+use crate::config::themes::{self, ResolvedTheme};
 use crate::config::{self, FileConfig};
 use crate::extension::{self, ActionOutcome, ExtensionHost, FormValues};
 use crate::extensions::clipboard::ClipboardSource;
@@ -61,9 +62,38 @@ pub struct Core {
     repeat_generation: AtomicU64,
     visible: AtomicBool,
     tray: Mutex<TrayStatus>,
+    theme: Mutex<ThemeState>,
     /// A snippet file or hotkey problem, which a config reload must not clear.
     reported_problem: AtomicBool,
     services: Services,
+}
+
+/// What the windows show, and the themes whose tray line says they didn't load.
+#[derive(Default)]
+struct ThemeState {
+    resolved: ResolvedTheme,
+    reported: Vec<String>,
+}
+
+/// Resolves the theme the config names, logs what didn't load, and swaps the
+/// tray lines of the previous resolve for this one's.
+fn resolve_theme(config: &FileConfig, previous: &ThemeState, tray: &mut TrayStatus) -> ThemeState {
+    let setting = config.shared().read().unwrap().theme.clone();
+    let (resolved, problems) = themes::resolve(setting.as_ref(), config.dir(), &previous.resolved);
+    tray.problems.retain(|line| {
+        !previous
+            .reported
+            .iter()
+            .any(|name| *line == themes::problem_line(name))
+    });
+    for problem in &problems {
+        crate::log::append(&problem.log_line());
+        tray.problems.push(themes::problem_line(&problem.name));
+    }
+    ThemeState {
+        resolved,
+        reported: problems.into_iter().map(|problem| problem.name).collect(),
+    }
 }
 
 /// What the extensions and search need, built once at startup.
@@ -161,10 +191,12 @@ impl Core {
         shell: Arc<dyn Shell>,
         runtime: Handle,
         config: Arc<FileConfig>,
-        tray: TrayStatus,
+        mut tray: TrayStatus,
         services: Services,
     ) -> Self {
         shell.set_display(launcher_display(&config));
+        let theme = resolve_theme(&config, &ThemeState::default(), &mut tray);
+        shell.set_theme(&theme.resolved);
         let launcher = ui::Launcher::starting(open_list(&config));
         Self {
             shell,
@@ -180,9 +212,25 @@ impl Core {
             repeat_generation: AtomicU64::new(0),
             visible: AtomicBool::new(false),
             tray: Mutex::new(tray),
+            theme: Mutex::new(theme),
             reported_problem: AtomicBool::new(false),
             services,
         }
+    }
+
+    /// Resolves the theme again, after the setting or a theme file changed.
+    pub(crate) fn apply_theme(&self) {
+        let mut theme = self.theme.lock().unwrap();
+        let mut tray = self.tray.lock().unwrap();
+        let lines = tray.problems.clone();
+        let next = resolve_theme(&self.config, &theme, &mut tray);
+        if next.resolved != theme.resolved {
+            self.shell.set_theme(&next.resolved);
+        }
+        if tray.problems != lines {
+            self.shell.set_tray(&tray);
+        }
+        *theme = next;
     }
 
     /// Everything the renderer does arrives here, in the order it happened.
@@ -981,6 +1029,7 @@ impl Core {
         };
         self.config.replace(config);
         self.shell.set_display(launcher_display(&self.config));
+        self.apply_theme();
 
         let mut conflicts: Vec<String> = launcher_problem.into_iter().collect();
         if let Err(error) = self.services.hotkeys.replace_launcher(launcher) {

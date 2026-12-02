@@ -283,8 +283,10 @@ mod theme {
     use slint::language::ColorScheme;
     use slint::Color;
 
-    use super::super::generated::{StdPalette, Theme};
+    use super::super::generated::{NoticeWindow, StdPalette, Theme};
+    use super::super::theme::{apply, from_slint};
     use super::*;
+    use crate::config::themes::{ResolvedTheme, Rgba, Slot, ThemeColors};
 
     #[test]
     fn the_scheme_picks_the_theme() {
@@ -329,6 +331,89 @@ mod theme {
         assert_eq!(theme.get_popover(), red);
         palette.set_color_scheme(ColorScheme::Light);
         assert_eq!(theme.get_popover(), Color::from_rgb_u8(0xff, 0xff, 0xff));
+    }
+
+    fn nord() -> ThemeColors {
+        ThemeColors {
+            popover: Rgba {
+                r: 0x2e,
+                g: 0x34,
+                b: 0x40,
+                a: 0xff,
+            },
+            hover: Rgba {
+                r: 0xff,
+                g: 0xff,
+                b: 0xff,
+                a: 0x0d,
+            },
+            ..Default::default()
+        }
+    }
+
+    fn dark_from_file() -> ResolvedTheme {
+        ResolvedTheme {
+            light: Slot::BuiltinLight,
+            dark: Slot::File(nord()),
+        }
+    }
+
+    #[test]
+    fn set_theme_colours_the_launcher() {
+        let h = Harness::new();
+        let theme = h.ui.global::<Theme>();
+        apply(&theme, &dark_from_file());
+
+        h.ui.global::<StdPalette>()
+            .set_color_scheme(ColorScheme::Dark);
+        assert_eq!(theme.get_popover(), Color::from_rgb_u8(0x2e, 0x34, 0x40));
+        assert_eq!(
+            theme.get_hover(),
+            Color::from_argb_u8(0x0d, 0xff, 0xff, 0xff)
+        );
+        h.ui.global::<StdPalette>()
+            .set_color_scheme(ColorScheme::Light);
+        assert_eq!(theme.get_popover(), Color::from_rgb_u8(0xff, 0xff, 0xff));
+    }
+
+    #[test]
+    fn set_theme_colours_the_notice() {
+        i_slint_backend_testing::init_no_event_loop();
+        let notice = NoticeWindow::new().unwrap();
+        let theme = notice.global::<Theme>();
+        apply(&theme, &dark_from_file());
+
+        notice
+            .global::<StdPalette>()
+            .set_color_scheme(ColorScheme::Dark);
+        assert_eq!(theme.get_popover(), Color::from_rgb_u8(0x2e, 0x34, 0x40));
+    }
+
+    #[test]
+    fn a_built_in_slot_restores_the_built_in_colours() {
+        let h = Harness::new();
+        let theme = h.ui.global::<Theme>();
+        apply(
+            &theme,
+            &ResolvedTheme {
+                light: Slot::File(nord()),
+                dark: Slot::File(nord()),
+            },
+        );
+        assert_eq!(from_slint(&theme.get_light_colors()), nord());
+
+        apply(&theme, &ResolvedTheme::default());
+        assert_eq!(theme.get_light_colors(), theme.get_builtin_light());
+        assert_eq!(theme.get_dark_colors(), theme.get_builtin_dark());
+
+        apply(
+            &theme,
+            &ResolvedTheme {
+                light: Slot::BuiltinLight,
+                dark: Slot::BuiltinLight,
+            },
+        );
+        assert_eq!(theme.get_dark_colors(), theme.get_builtin_light());
     }
 
     #[test]
