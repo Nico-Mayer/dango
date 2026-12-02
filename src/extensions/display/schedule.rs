@@ -1,6 +1,6 @@
 //! Keeps external monitors on the schedule's curve while Dango runs.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
@@ -34,6 +34,15 @@ pub struct State {
     failing: Vec<String>,
     silent: bool,
     names: Option<Vec<String>>,
+}
+
+impl State {
+    /// Starts over on the level, keeping what was already logged.
+    fn follow(&mut self, schedule: Option<&ScheduleTable>) {
+        self.seen = schedule.cloned();
+        self.applied = None;
+        self.retry = None;
+    }
 }
 
 struct Retry {
@@ -81,7 +90,6 @@ pub fn apply_all(
     applied
 }
 
-/// One look at the clock: sets the monitors when the curve's level is due.
 pub fn tick(
     state: &mut State,
     presses: &Presses,
@@ -91,14 +99,11 @@ pub fn tick(
     log: &mut dyn FnMut(String),
 ) {
     let Some(schedule) = schedule else {
-        *state = State::default();
+        state.follow(None);
         return;
     };
     if state.seen.as_ref() != Some(schedule) {
-        *state = State {
-            seen: Some(schedule.clone()),
-            ..State::default()
-        };
+        state.follow(Some(schedule));
         *lock(&presses.manual) = None;
     }
     let now = clock.now;
@@ -106,14 +111,17 @@ pub fn tick(
     let Some(target) = level_at(&points, now) else {
         return;
     };
-    let manual = *lock(&presses.manual);
-    if let Some(since) = manual {
-        if resume_after(&points, since).is_none_or(|resume| resume > now) {
-            return;
+    {
+        // One guard from read to clear, or a press landing in between is lost.
+        let mut manual = lock(&presses.manual);
+        if let Some(since) = *manual {
+            if resume_after(&points, since).is_none_or(|resume| resume > now) {
+                return;
+            }
+            *manual = None;
+            state.applied = None;
+            state.retry = None;
         }
-        *lock(&presses.manual) = None;
-        state.applied = None;
-        state.retry = None;
     }
     let due = match &state.retry {
         Some(retry) if retry.left.is_none() || retry.target == target => now >= retry.at,
@@ -208,7 +216,6 @@ pub struct ScheduleService {
     pub config: Arc<RwLock<Config>>,
     pub presses: Arc<Presses>,
     pub running: Arc<AtomicBool>,
-    pub loops: Arc<AtomicUsize>,
 }
 
 impl Service for ScheduleService {
@@ -218,8 +225,6 @@ impl Service for ScheduleService {
         let config = self.config.clone();
         let presses = self.presses.clone();
         let running = self.running.clone();
-        let loops = self.loops.clone();
-        loops.fetch_add(1, Ordering::SeqCst);
         std::thread::spawn(move || {
             let mut state = State::default();
             while running.load(Ordering::SeqCst) {
@@ -244,7 +249,6 @@ impl Service for ScheduleService {
                     std::thread::sleep(SLICE);
                 }
             }
-            loops.fetch_sub(1, Ordering::SeqCst);
         });
         Ok(())
     }
@@ -583,6 +587,7 @@ mod tests {
             clock(12, 0),
         );
         assert_eq!(get(&level), 40);
+        assert_eq!(run.lines, ["brightness schedule: monitors: Fake"]);
     }
 
     #[test]

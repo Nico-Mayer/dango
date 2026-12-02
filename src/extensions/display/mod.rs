@@ -3,7 +3,7 @@
 mod curve;
 mod schedule;
 
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use time::OffsetDateTime;
@@ -79,7 +79,6 @@ pub struct DisplayExtension {
     monitors: Arc<dyn BrightnessMonitors>,
     config: Arc<RwLock<Config>>,
     presses: Arc<Presses>,
-    schedule_loops: Arc<AtomicUsize>,
 }
 
 impl DisplayExtension {
@@ -89,7 +88,6 @@ impl DisplayExtension {
             monitors,
             config,
             presses: Arc::default(),
-            schedule_loops: Arc::default(),
         }
     }
 }
@@ -107,7 +105,6 @@ impl Extension for DisplayExtension {
             config: self.config.clone(),
             presses: self.presses.clone(),
             running: Arc::new(AtomicBool::new(false)),
-            loops: self.schedule_loops.clone(),
         })]
     }
 
@@ -260,7 +257,7 @@ mod tests {
     use super::*;
     use crate::invocation::Sink;
     use crate::platform::MonitorError;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     #[derive(Clone)]
@@ -671,14 +668,19 @@ mod tests {
         }
     }
 
-    fn settles_at(loops: &AtomicUsize, wanted: usize) -> bool {
+    fn soon(mut done: impl FnMut() -> bool) -> bool {
         for _ in 0..200 {
-            if loops.load(Ordering::SeqCst) == wanted {
+            if done() {
                 return true;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
         false
+    }
+
+    /// Services and their loops, each of which holds the shared presses.
+    fn holders(extension: &DisplayExtension) -> usize {
+        Arc::strong_count(&extension.presses) - 1
     }
 
     fn extension() -> DisplayExtension {
@@ -688,22 +690,49 @@ mod tests {
     #[test]
     fn the_schedule_runs_while_the_extension_is_enabled() {
         let extension = Arc::new(extension());
-        let loops = extension.schedule_loops.clone();
         let switch = Arc::new(Switch(AtomicBool::new(true)));
         let mut host = crate::extension::ExtensionHost::new(switch.clone());
-        assert!(host.register(extension).unwrap().is_clean());
-        assert!(settles_at(&loops, 1));
+        assert!(host.register(extension.clone()).unwrap().is_clean());
+        assert_eq!(holders(&extension), 2, "the service and its loop");
 
         switch.0.store(false, Ordering::SeqCst);
         host.reload_enabled();
-        assert!(settles_at(&loops, 0), "disabling stops the schedule");
+        assert!(
+            soon(|| holders(&extension) == 0),
+            "disabling stops the schedule"
+        );
 
         switch.0.store(true, Ordering::SeqCst);
         host.reload_enabled();
-        assert!(settles_at(&loops, 1));
+        assert_eq!(holders(&extension), 2);
         switch.0.store(false, Ordering::SeqCst);
         host.reload_enabled();
-        assert!(settles_at(&loops, 0));
+        assert!(soon(|| holders(&extension) == 0));
+    }
+
+    #[test]
+    fn the_running_schedule_sets_a_monitor_from_the_config() {
+        let (answer, level) = at(100);
+        let mut config = Config::default();
+        config.display.schedule = Some(
+            toml::from_str(
+                r#"
+                latitude = 50.1
+                longitude = 8.7
+                curve = [{ at = "12:00", percent = 70 }]
+                scale-percent = { "Fake" = 50 }
+                "#,
+            )
+            .unwrap(),
+        );
+        let extension = DisplayExtension::new(
+            Arc::new(FakeMonitors::new(vec![answer])),
+            Arc::new(RwLock::new(config)),
+        );
+        let service = extension.services().remove(0);
+        service.start().unwrap();
+        assert!(soon(|| *level.lock().unwrap() == 35));
+        service.stop();
     }
 
     #[test]
@@ -715,11 +744,11 @@ mod tests {
         let second = extension.services().remove(0);
         second.start().unwrap();
         assert!(
-            settles_at(&extension.schedule_loops, 1),
-            "the first loop ended"
+            soon(|| holders(&extension) == 3),
+            "two services and only the second one's loop"
         );
         second.stop();
-        assert!(settles_at(&extension.schedule_loops, 0));
+        assert!(soon(|| holders(&extension) == 2));
     }
 
     #[test]
