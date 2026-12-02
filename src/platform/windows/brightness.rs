@@ -10,7 +10,11 @@ pub struct WindowsBrightness;
 impl BrightnessMonitors for WindowsBrightness {
     fn external(&self) -> Vec<Box<dyn Monitor>> {
         match DisplayInfo::all() {
-            Ok(displays) => displays.iter().flat_map(physical).collect(),
+            Ok(displays) => displays
+                .iter()
+                .filter(|display| !display.is_builtin)
+                .flat_map(physical)
+                .collect(),
             Err(error) => {
                 crate::log::append(&format!("brightness: could not list monitors: {error}"));
                 Vec::new()
@@ -24,9 +28,16 @@ impl BrightnessMonitors for WindowsBrightness {
         if unsafe { GetCursorPos(&mut point) } == 0 {
             return Vec::new();
         }
-        DisplayInfo::from_point(point.x, point.y)
-            .map(|display| physical(&display))
-            .unwrap_or_default()
+        match DisplayInfo::from_point(point.x, point.y) {
+            Ok(display) if display.is_builtin => Vec::new(),
+            Ok(display) => physical(&display),
+            Err(error) => {
+                crate::log::append(&format!(
+                    "brightness: could not read the display under the pointer: {error}"
+                ));
+                Vec::new()
+            }
+        }
     }
 }
 
@@ -42,12 +53,8 @@ fn physical(display: &DisplayInfo) -> Vec<Box<dyn Monitor>> {
                 // SAFETY: the handle was just returned by the OS and goes into
                 // exactly one `Monitor`, whose `Drop` destroys it.
                 let monitor = unsafe { ddc_winapi::Monitor::new(monitor) };
-                let name = if display.friendly_name.is_empty() {
-                    monitor.description()
-                } else {
-                    display.friendly_name.clone()
-                };
-                Box::new(DdcMonitor::new(name, monitor)) as Box<dyn Monitor>
+                Box::new(DdcMonitor::new(display.friendly_name.clone(), monitor))
+                    as Box<dyn Monitor>
             })
             .collect(),
         Err(error) => {
