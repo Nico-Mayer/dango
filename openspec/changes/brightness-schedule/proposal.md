@@ -39,12 +39,15 @@ Sun elevation alone is the wrong signal: the author's room has a northeast windo
 
 ### Modified Capabilities
 
-None. The brightness commands keep their own behaviour (`display-brightness`, still in the open `display-brightness` and `brightness-follows-pointer` changes). What a press does to the schedule is a requirement of the new capability.
+- `config-files`: "An absent key means the default" names theme colour roles as its one exception. The keys of `display.schedule` and of its points are required too, once the table is written.
+
+The brightness commands keep their own behaviour (`display-brightness`, still in the open `display-brightness` and `brightness-follows-pointer` changes). What a press does to the schedule is a requirement of the new capability.
 
 ## Impact
 
 - `src/config/tables.rs`: `DisplayTable` gains `schedule`; new types for the table, a point, and the `at` anchor. Config schema and `docs/config.md` regenerated.
+- `src/config/schema.rs`: the settings reference learns to list the keys of an array of tables, which `curve` is the first of.
 - `src/extensions/display/`: new module for the curve (resolve points for a day, level at a time, when a pause ends) and a background service that applies it. The brightness step records a manual change. The manifest sets `services: true`.
-- `Cargo.toml`: new crate `sun` (sun event times); `time` gains the `parsing` feature; `humantime` for offsets.
+- `Cargo.toml`: one new crate, `sun` (sun event times).
 - No platform code, no manifest contract change, no view protocol change, no UI.
 - Builds on code from the two open brightness changes, which is already on `main`. No archive order between them and this change.

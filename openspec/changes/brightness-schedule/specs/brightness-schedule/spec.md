@@ -84,15 +84,31 @@ Between two points next to each other in time, the curve SHALL move evenly from 
 - **WHEN** the curve is read on a day the sun sets at 16:30 and on a day it sets at 21:30
 - **THEN** each day's curve runs through both points in the order they fall on that day
 
+### Requirement: Points on the same instant make a step
+
+When a clock point and a sun point fall on the same instant on some day, the curve SHALL step at that instant to the level of the point written later in the file. Two points with the same `at` are not allowed (see "A schedule that cannot be read makes the file invalid").
+
+#### Scenario: A clock point meets a sun point
+
+- **GIVEN** a curve that lists `{ at = "17:00", percent = 40 }` before `{ at = "sunset", percent = 60 }`, and a day when the sun sets at 17:00
+- **WHEN** the local time reaches 17:00
+- **THEN** the curve, which moved toward 40% until then, is at 60%
+
 ### Requirement: A sun event that does not happen is left out
 
-On a day when the sun does not rise or does not set at the configured location, the points tied to `sunrise`, `noon`, and `sunset` SHALL be left out of that day's curve. The remaining points SHALL form the curve. With no point left, Dango SHALL NOT change brightness that day.
+On a day when the sun does not rise or does not set at the configured location, the points tied to `sunrise`, `noon`, and `sunset` SHALL be left out of that day's curve. The curve SHALL then run through the points that remain, on that day and on the days around it. While neither that day nor the day before or after it has a point, Dango SHALL NOT change brightness.
 
 #### Scenario: Polar night
 
 - **GIVEN** a location north of the polar circle, a day when the sun does not rise, and a curve with `"sunrise"`, `"sunset"`, and `"23:00"` points
 - **WHEN** the curve is read that day
 - **THEN** it is made of the `"23:00"` point alone
+
+#### Scenario: Only sun points in the polar night
+
+- **GIVEN** the same location, a week without sunrise, and a curve with only `"sunrise"` and `"sunset"` points
+- **WHEN** the middle day of that week passes
+- **THEN** no monitor changes
 
 ### Requirement: Monitors follow the curve while Dango runs
 
@@ -159,6 +175,12 @@ When a brightness command succeeds, the schedule SHALL pause for every monitor: 
 - **THEN** the manual level holds until 15:00
 - **AND** from 15:00 the monitor is at 55% and follows the curve
 
+#### Scenario: A curve with one level
+
+- **GIVEN** a curve whose points all have 70%
+- **WHEN** the user runs `Decrease Brightness`
+- **THEN** the manual level holds until the curve is edited or Dango restarts
+
 #### Scenario: A press on one monitor pauses all
 
 - **GIVEN** `display.monitors = "pointer"`, two external monitors, and a ramp in progress
@@ -179,7 +201,7 @@ When a brightness command succeeds, the schedule SHALL pause for every monitor: 
 
 ### Requirement: The schedule works silently
 
-A change the schedule makes SHALL NOT show the notice, a ticker, or the launcher, and SHALL NOT take focus. A monitor that does not answer or refuses a scheduled change SHALL be written to the log, never shown, and other monitors SHALL still be changed. While no monitor takes the change, Dango SHALL keep trying and set the level once one answers.
+A change the schedule makes SHALL NOT show the notice, a ticker, or the launcher, and SHALL NOT take focus. A monitor that does not answer or refuses a scheduled change SHALL be written to the log, never shown, and other monitors SHALL still be changed. Dango SHALL try the change again about once a minute: without end while no monitor takes it, and a few more times when some monitors took it and others did not.
 
 #### Scenario: A scheduled change
 
@@ -198,8 +220,14 @@ A change the schedule makes SHALL NOT show the notice, a ticker, or the launcher
 - **GIVEN** two external monitors, one with DDC/CI turned off
 - **WHEN** the curve's level changes
 - **THEN** the other monitor changes
-- **AND** the failure is written to the log
-- **AND** Dango does not try again until the level next changes
+- **AND** the failure is written to the log once
+- **AND** after a few more tries Dango does not try again until the level next changes
+
+#### Scenario: One monitor answers late after wake
+
+- **GIVEN** two external monitors and a curve at 30% on a flat stretch
+- **WHEN** the machine wakes and the second monitor starts to answer DDC/CI two minutes after the first
+- **THEN** both monitors are at 30% within a few minutes of the wake
 
 ### Requirement: Edits to the schedule apply without a restart
 
@@ -225,7 +253,7 @@ An edit to `display.schedule` SHALL apply soon after the config file is saved, w
 
 ### Requirement: A schedule that cannot be read makes the file invalid
 
-A `display.schedule` table with a missing `latitude`, `longitude`, or `curve`, an empty `curve`, a `latitude` outside -90 to 90, a `longitude` outside -180 to 180, a `percent` outside 0 to 100, or an `at` that is neither a clock time nor a sun event SHALL make the config file invalid, as `config-files` describes. The problem SHALL name the setting.
+A `display.schedule` table with a missing `latitude`, `longitude`, or `curve`, an empty `curve`, a `latitude` outside -90 to 90, a `longitude` outside -180 to 180, a `percent` outside 0 to 100, an `at` that is neither a clock time nor a sun event, or two points with the same `at` SHALL make the config file invalid, as `config-files` describes. The problem SHALL name the setting.
 
 #### Scenario: An unknown anchor
 
@@ -242,6 +270,16 @@ A `display.schedule` table with a missing `latitude`, `longitude`, or `curve`, a
 
 - **WHEN** the config file has `display.schedule` with a `curve` and no `latitude`
 - **THEN** the file is invalid and the problem names `latitude`
+
+#### Scenario: An offset in another unit
+
+- **WHEN** the config file has a point `{ at = "sunset+90s", percent = 30 }`
+- **THEN** the file is invalid and the problem names `at`
+
+#### Scenario: Two points at the same time
+
+- **WHEN** the config file has two points with `at = "sunrise+1h"`, or one with `"sunrise+1h"` and one with `"sunrise+60m"`
+- **THEN** the file is invalid and the problem names `at`
 
 #### Scenario: An empty curve
 
