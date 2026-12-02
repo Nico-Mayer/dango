@@ -112,7 +112,7 @@ On a day when the sun does not rise or does not set at the configured location, 
 
 ### Requirement: Monitors follow the curve while Dango runs
 
-While the schedule is on, Dango SHALL set every external monitor that answers DDC/CI to the curve's level, as that share of the monitor's own brightness range. It SHALL do so when Dango starts and whenever the curve's level changes, soon after the change. While the level does not change, Dango SHALL leave the monitors alone. The schedule SHALL change every external monitor whatever `display.monitors` says, and SHALL NOT change built-in laptop panels.
+While the schedule is on, Dango SHALL set every external monitor that answers DDC/CI to the curve's level, as that share of the monitor's own brightness range, when Dango starts and soon after each change of the curve's level. While the level does not change, Dango SHALL leave the monitors alone. The schedule SHALL change every external monitor whatever `display.monitors` says, and SHALL NOT change built-in laptop panels.
 
 #### Scenario: Dango starts
 
@@ -149,6 +149,68 @@ While the schedule is on, Dango SHALL set every external monitor that answers DD
 - **GIVEN** a curve at 80% when the machine went to sleep and at 30% when it wakes
 - **WHEN** the machine wakes
 - **THEN** the monitors are at 30% soon after
+
+### Requirement: A monitor can have its own scale
+
+The optional `display.schedule.scale-percent` table SHALL map a monitor's name to a whole number from 1 to 100. The schedule SHALL set that monitor to the curve's level times its scale, so a brighter monitor can run lower than the others on the same curve. A monitor not named SHALL have a scale of 100. Names SHALL match ignoring case. A name no connected monitor has SHALL be ignored, not treated as an error. The scale SHALL NOT change what a brightness command does.
+
+#### Scenario: Two monitors, one scaled
+
+- **GIVEN** `scale-percent = { "DELL U2717D" = 80 }`, monitors named `DELL U2717D` and `DELL U4025QW`, and a curve at 50%
+- **WHEN** the schedule sets the level
+- **THEN** `DELL U2717D` is at 40% and `DELL U4025QW` is at 50%
+
+#### Scenario: No scale table
+
+- **GIVEN** a schedule without `scale-percent`
+- **WHEN** the schedule sets the level
+- **THEN** every monitor is at the curve's level
+
+#### Scenario: A name in other casing
+
+- **GIVEN** `scale-percent = { "dell u2717d" = 80 }` and a monitor named `DELL U2717D`
+- **WHEN** the schedule sets the level
+- **THEN** that monitor is scaled by 80
+
+#### Scenario: A monitor that is not connected
+
+- **GIVEN** `scale-percent` names a monitor that is unplugged
+- **WHEN** the config file is read
+- **THEN** the file is valid and the other monitors follow the curve
+
+#### Scenario: Two monitors of one model
+
+- **GIVEN** two monitors with the same name and a scale for that name
+- **WHEN** the schedule sets the level
+- **THEN** both are scaled
+
+#### Scenario: A scale out of range
+
+- **WHEN** the config file has `scale-percent = { "DELL U2717D" = 120 }`
+- **THEN** the file is invalid and the problem names `scale-percent`
+
+#### Scenario: A brightness command ignores the scale
+
+- **GIVEN** a monitor with a scale of 80 at 40%
+- **WHEN** the user runs `Increase Brightness`
+- **THEN** the monitor is at 50%
+
+### Requirement: A monitor is known by the name the system shows
+
+A monitor's name SHALL be the name the operating system shows for it in its display settings. Dango SHALL write the names of the external monitors it finds to the log when the schedule starts and when the set of monitors changes, so the user can copy a name into `scale-percent`.
+
+#### Scenario: A Windows monitor without its own driver
+
+- **GIVEN** a Windows PC whose monitor shows as `DELL U2717D` in display settings and as "Generic PnP Monitor" to DDC/CI
+- **WHEN** the schedule starts
+- **THEN** the log names the monitor `DELL U2717D`
+- **AND** a scale written for `DELL U2717D` applies to it
+
+#### Scenario: A monitor on macOS
+
+- **GIVEN** a Mac with an external monitor that shows as `DELL U2717D` in display settings
+- **WHEN** the schedule starts
+- **THEN** the log names the monitor `DELL U2717D`
 
 ### Requirement: A manual change holds until the curve next moves on
 

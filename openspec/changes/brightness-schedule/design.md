@@ -16,7 +16,7 @@ See `proposal.md` for why and `specs/brightness-schedule/spec.md` for behaviour.
 
 - Curve reading (anchors, order, interpolation, wrap, when a pause ends) is pure and covered by `cargo test` with fixed dates, no clock and no monitors.
 - The apply loop is one function of "now" and fake monitors, so every `brightness-schedule` scenario about monitors is a unit test.
-- No platform code and no new OS event source.
+- No new OS event source, and platform code only for what a monitor is called.
 
 **Non-Goals:**
 
@@ -49,6 +49,48 @@ Ranges and the `at` syntax are checked while the file is read (serde), so a bad 
 Two points with the same anchor (compared after reading, so `"sunrise+1h"` equals `"sunrise+60m"`) fail the same way.
 
 Against `config-files`: keys are kebab-case; the level's key names its unit (`percent`); several values are an array; points have no id, so "named entries are tables" does not apply. Required keys go against "an absent key means the default", which so far names theme colour roles as its one exception, so this change adds the schedule's keys to that requirement. Against `configuration`: `display.schedule.curve` then `at` is three keys below the extension table.
+
+### A scale per monitor: `display.schedule.scale-percent`
+
+```toml
+[display.schedule.scale-percent]
+"DELL U2717D" = 80
+```
+
+`ScheduleTable` gains `scale_percent: BTreeMap<String, u8>`, optional, values 1 to 100 checked while reading. The value written to a monitor is `round(maximum * percent * scale / 10000)`. The lookup lowercases both sides. A monitor not named gets 100.
+
+The author's two monitors differ in peak brightness, so one percent value looks different on each. That difference is a fixed ratio, which one number per monitor expresses; the curve stays the single thing to tune.
+
+Against `config-files`: the entries are named by the user, so they are values keyed by their id, and the key names its unit. Against `configuration`: `display.schedule.scale-percent.<name>` is three keys below the extension table. A 0 is refused: it would hold a monitor at black through the whole curve, which is "off" said another way.
+
+The brightness commands do not use the scale: they step from each monitor's current level, and the notice reports the real level.
+
+Rejected:
+
+- **A floor and a ceiling per monitor**: also fixes a monitor that is too dark at the low end, with two numbers each. The author chose the single scale for now; a floor can join the same table later as a second table without breaking this one.
+- **A level per monitor in each point**: every point repeated per monitor, and the curve hard to read.
+- **Whole curves per monitor**: two curves to keep in step by hand.
+- **Monitors by position or index** (`1`, `2`): changes when a cable moves or a third display turns on.
+- **`display.schedule.monitors.<name>.scale-percent`**: four keys deep, over the `configuration` limit.
+
+### Monitor names on Windows: from the display configuration
+
+Measured on the author's PC (three displays, two with DDC/CI): `GetPhysicalMonitorsFromHMONITOR`, which `ddc_winapi::Monitor::description()` returns, calls one monitor "Generic PnP Monitor" and the other "Dell U4025QW (DP)". The system's own names for them are `DELL U2717D` and `DELL U4025QW`. So the DDC/CI description cannot name a monitor in a config file: it is generic without a vendor driver and differs from what the user sees with one.
+
+`display-info` 0.5.10 gives both halves on Windows: `DisplayInfo::all()` returns each display's `friendly_name` (from `QueryDisplayConfig`, `monitorFriendlyDeviceName`, read in its source) and its `raw_handle`, an `HMONITOR`. `WindowsBrightness::external()` then walks those displays and opens each one's physical monitors with `ddc_winapi::get_physical_monitors_from_hmonitor`, as `under_pointer()` already does for one handle, naming them by `friendly_name`. `under_pointer()` gets its name the same way, through `DisplayInfo::from_point`. The dependency is Windows only.
+
+A side effect: the brightness commands' log lines carry the same names.
+
+macOS needs nothing: `ddc_macos::Monitor::description()` is the product name, with vendor and model numbers as fallback.
+
+Monitor names are logged ("brightness schedule: monitors: DELL U4025QW, DELL U2717D") when the service first applies and when the set of names differs from the last one seen, so the user can copy one.
+
+Rejected:
+
+- **Own `QueryDisplayConfig` code on `windows-sys`**: what `display-info` already does.
+- **WMI (`WmiMonitorID`)**: gives the names, but no handle to tie a name to a DDC/CI monitor.
+- **Keep the DDC/CI description**: see the measurement above.
+- **EDID serial numbers as ids**: would tell two monitors of one model apart, but nobody can type a serial from memory, and the author's monitors differ in model.
 
 ### Settings reference: arrays of tables
 
@@ -124,7 +166,7 @@ Each tick (every 5 seconds; it does no DDC/CI work unless something is due) call
 2. Schedule differs from the one seen last tick: clear the state (pause included), so an edit applies at once.
 3. Paused: if `now` has reached `resume_after`, clear the pause and the applied level; otherwise done.
 4. Target = `level_at(now)`. Equal to the applied level: done. This is what leaves a flat stretch alone.
-5. Take the bus lock, check the pause once more (a press may have landed), enumerate `external()`, and for each monitor read its range and write `round(percent * maximum / 100)`.
+5. Take the bus lock, check the pause once more (a press may have landed), enumerate `external()`, and for each monitor read its range and write the level scaled for its name (see "A scale per monitor").
 6. Every monitor took it: remember the target as applied, done until the level changes.
 7. No monitor took it: leave the applied level unset and run steps 5 and 6 again one minute later, without end.
 8. Some took it and some did not: run steps 5 and 6 again one minute later, at most 5 times for this target, then remember it as applied. A new target starts the count again.
@@ -160,6 +202,7 @@ Written with the ux-writing skill and checked against `interface-copy`. Setting 
 - `curve`: "The points of the curve, in any order. Brightness moves in a straight line from each point to the next, also over midnight."
 - `at`: "When the point falls: a time like "23:00", or sunrise, noon, or sunset with an optional offset like "sunset-30m" or "sunrise+1h"."
 - `percent`: "Brightness at this point, from 0 to 100."
+- `scale-percent`: "How much of the curve's level each monitor gets, from 1 to 100, keyed by the monitor's name as your display settings show it. A monitor not named gets 100."
 
 Config problems (log; the tray shows the existing config problem line):
 
@@ -169,20 +212,24 @@ Config problems (log; the tray shows the existing config problem line):
 - "longitude must be from -180 to 180"
 - "curve needs at least one point"
 - "at is the same for two points: sunrise+1h"
+- "scale-percent must be from 1 to 100"
 
-Log only: "brightness schedule: no monitor answers", "brightness schedule: monitors answer again", and per monitor the existing "brightness: <name> did not answer: <error>" form.
+Log only: "brightness schedule: monitors: <names>", "brightness schedule: no monitor answers", "brightness schedule: monitors answer again", and per monitor the existing "brightness: <name> did not answer: <error>" form.
 
-### Hand checks on a platform-neutral change
+### Hand checks
 
-`openspec/config.yaml` gives a platform-neutral change no manual tasks. This one writes no platform code, but three of its behaviours exist only on real hardware and no fake can show them: whether monitors answer DDC/CI at different times after wake (the reason for step 8), whether a read wakes a monitor in standby, and whether the service thread survives the machine sleeping. So it keeps one hand check per platform for exactly those, and everything else is a unit test.
+Windows gets platform code (monitor names), so its hand check covers that. The schedule itself is platform-neutral, for which `openspec/config.yaml` gives no manual tasks, but three of its behaviours exist only on real hardware and no fake can show them: whether monitors answer DDC/CI at different times after wake (the reason for step 8), whether a read wakes a monitor in standby, and whether the service thread survives the machine sleeping. So each platform keeps one hand check for exactly those, plus the monitor's name, and everything else is a unit test.
 
 ## Risks / Trade-offs
 
+- [`display-info` builds on the `windows` crate; if its version differs from the project's 0.62, a second copy is compiled] → Build time only. Task 3.1 looks at `cargo tree -d` and notes it.
+- [A monitor's name on macOS (`ddc-macos` product name) may differ from what System Settings shows] → Not checked on the author's Mac yet; hand check 5.2 compares them. The logged name is what `scale-percent` matches either way.
+- [A scale makes the low end darker too: 80 on a curve at 10% gives 8%] → That is what a ratio does. A floor per monitor is the later answer if it is too dark.
 - [The level jumps when a pause ends, by as much as the manual change was] → Accepted by the author. It happens once, at a point of the curve.
 - [A monitor plugged in on a flat stretch, or one that starts to answer more than five minutes after the others, gets the level only at the next change] → On a ramp that is within minutes; on a flat stretch it can be hours. A brightness command fixes it at once. Revisit with per-monitor tracking only if it annoys.
 - [For up to five minutes after a level change with one monitor failing, retries write the level again and undo a change made with the working monitor's buttons] → Bounded, and only while a monitor fails.
 - [On the day daylight saving time changes, the day's offset is the one at local noon, so clock points before the switch are one hour off that day] → Two days a year, in the small hours. Accepted.
-- [Monitors in standby are asked once a minute through the night] → Reads only, on the service thread. Whether a DDC/CI read wakes any monitor is not known; hand check 4.1 looks for it.
+- [Monitors in standby are asked once a minute through the night] → Reads only, on the service thread. Whether a DDC/CI read wakes any monitor is not known; hand check 5.1 looks for it.
 - [A long ramp makes many small writes: 50 points of level are 50 writes per monitor] → Whether frequent DDC/CI brightness writes wear a monitor's memory is claimed in places and not verified here. A ramp writes far less often than holding the brightness hotkey does.
 - [A Windows laptop panel enumerates and never answers, so with only it attached the service retries every minute for good] → One failed read a minute; logged once. Beside an external monitor it costs five retries per level change.
 - [Editing the curve takes up to one tick to show] → 5 seconds, fine for tuning a curve.

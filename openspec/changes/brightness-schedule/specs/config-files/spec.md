@@ -7,10 +7,10 @@
 In every user file, a key left out SHALL mean its built-in default. No file
 SHALL have an empty value or placeholder that means "default" or "off". Two
 kinds of key have no default and SHALL be required: the colour roles of a
-theme file, since a theme has no default colours (see `themes`), and the keys
-of `display.schedule` and of each point of its curve, once that table is
-written (see `brightness-schedule`). The `display.schedule` table itself MAY be
-left out, which means no schedule.
+theme file, since a theme has no default colours (see `themes`), and `latitude`,
+`longitude`, and `curve` of `display.schedule` with `at` and `percent` of each
+point, once that table is written (see `brightness-schedule`). The
+`display.schedule` table itself MAY be left out, which means no schedule.
 
 #### Scenario: A quicklink without a browser
 
