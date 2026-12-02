@@ -45,7 +45,7 @@ that appearance the next time the launcher is painted, without a restart.
   and the user then shows the launcher
 - **THEN** the launcher uses the matching theme without Dango being restarted
 
-### Requirement: A theme name alone always shows that theme
+### Requirement: A theme name is a static theme
 
 When the top-level `theme` setting is a string, Dango SHALL show the theme
 with that name whatever the operating system's appearance is. The name SHALL
@@ -63,34 +63,33 @@ be `dark`, `light`, or the id of a theme file.
 - **WHEN** the config sets `theme = "light"` and the operating system is dark
 - **THEN** the launcher uses the `light` theme
 
-### Requirement: The theme table picks a theme per appearance
+### Requirement: A theme table follows the system
 
-When `theme` is a table, it SHALL take `mode`, `light`, and `dark`. `light`
-and `dark` SHALL each name a theme, and default to `light` and `dark`. `mode`
-SHALL be `system`, `light`, or `dark`, and default to `system`. With `system`,
-Dango SHALL show the theme named by `light` or by `dark` to match the
-operating system's appearance. With `light` or `dark`, it SHALL always show
-the theme named by that key. Dango SHALL NOT check whether a theme's colours
-are light or dark.
+When `theme` is a table, it SHALL take `light` and `dark`, each naming a
+theme, defaulting to `light` and `dark`. Dango SHALL show the theme named by
+`light` while the operating system's appearance is light and the one named by
+`dark` while it is dark, following a change without a restart. Dango SHALL NOT
+check whether a theme's colours are light or dark.
 
-#### Scenario: Following the system with two file themes
+#### Scenario: Two file themes on Windows
 
-- **WHEN** the config sets `mode = "system"`, `light = "latte"`, and
-  `dark = "nord"` in `[theme]`, and both files are valid
-- **THEN** the launcher uses `latte` while the operating system is light and
-  `nord` while it is dark
+- **WHEN** the config sets `light = "latte"` and `dark = "nord"` in `[theme]`,
+  both files are valid, and Windows switches from the light to the dark app
+  mode
+- **THEN** the launcher uses `latte` before the switch and `nord` after it
 
-#### Scenario: A forced side
+#### Scenario: Two file themes on macOS
 
-- **WHEN** the config sets `mode = "dark"` and `dark = "nord"` in `[theme]`
-  and the operating system is light
-- **THEN** the launcher uses `nord`
+- **WHEN** the config sets `light = "latte"` and `dark = "nord"` in `[theme]`,
+  both files are valid, and macOS switches from the light to the dark
+  appearance
+- **THEN** the launcher uses `latte` before the switch and `nord` after it
 
-#### Scenario: Keys left out
+#### Scenario: A key left out
 
 - **WHEN** the config sets only `dark = "nord"` in `[theme]`
-- **THEN** the launcher follows the operating system, using `nord` when it is
-  dark and the built-in `light` when it is light
+- **THEN** the launcher uses `nord` when the operating system is dark and the
+  built-in `light` when it is light
 
 #### Scenario: A light theme in the dark slot
 
@@ -130,7 +129,7 @@ A theme file SHALL give a colour for each of the 19 roles: `chrome`,
 `input`, `foreground`, `muted`, `dim`, `accent`, `working`, `blocked`, `done`,
 `idle`, `danger`, and `shadow`. A colour SHALL be a string `#rrggbb` or
 `#rrggbbaa`. A file that leaves a role out, or gives one another value, SHALL
-be invalid as a whole.
+be invalid as a whole. It MAY carry `version`, like every user file.
 
 #### Scenario: A complete theme
 
@@ -150,33 +149,31 @@ be invalid as a whole.
 
 #### Scenario: A value that is not a colour
 
-- **WHEN** a theme file sets `accent = "blue"` or `accent = "#12345"`
+- **WHEN** a theme file sets `accent = "blue"`, `accent = "#12345"`, or
+  `accent = "#f00"`
 - **THEN** the theme is invalid
+
+#### Scenario: A version is allowed
+
+- **WHEN** a theme file gives all 19 roles and `version = 1`
+- **THEN** the theme is valid
 
 ### Requirement: The built-in names are reserved
 
 The names `dark` and `light` SHALL always mean the built-in themes. A file
-`themes/dark.toml` or `themes/light.toml` SHALL NOT be loaded, and Dango SHALL
-report it: `dango.log` says the name is built in and the file must be renamed,
-and the tray shows `Theme file "dark.toml" is not used, see dango.log` with
-the file's name.
+`themes/dark.toml` or `themes/light.toml` SHALL NOT be loaded.
 
 #### Scenario: A file with a built-in name
 
 - **WHEN** the config directory holds a valid `themes/dark.toml` and the
-  launcher shows the `dark` theme
+  config sets `theme = "dark"`
 - **THEN** the launcher uses the built-in colours, not the file's
-- **AND** the tray shows `Theme file "dark.toml" is not used, see dango.log`
-
-#### Scenario: The file is renamed
-
-- **WHEN** the user renames `themes/dark.toml` to `themes/night.toml`
-- **THEN** the tray line is gone without a restart
 
 ### Requirement: Theme edits apply live
 
-A change to the `theme` setting, and a change to a theme file the setting
-names, SHALL take effect without a restart, on the launcher's next paint.
+A change to the `theme` setting, and creating, changing, or removing a theme
+file the setting names, SHALL take effect without a restart, on the launcher's
+next paint.
 
 #### Scenario: Editing the theme in use
 
@@ -190,11 +187,12 @@ names, SHALL take effect without a restart, on the launcher's next paint.
   `config.toml` and saves
 - **THEN** the launcher uses `latte` without Dango being restarted
 
-#### Scenario: A theme file added while Dango runs
+#### Scenario: The folder is made while Dango runs
 
-- **WHEN** Dango runs without a `themes` folder, the user creates
-  `themes/nord.toml`, and then saves `config.toml` with `theme = "nord"`
-- **THEN** the launcher uses `nord` without Dango being restarted
+- **WHEN** Dango started with `theme = "nord"` and no `themes` folder, and the
+  user then creates the folder and a valid `themes/nord.toml`
+- **THEN** the launcher uses `nord` without a restart and without `config.toml`
+  being saved again
 
 ### Requirement: A theme that cannot be used falls back and is reported
 
@@ -203,21 +201,21 @@ SHALL keep running. For that appearance it SHALL keep the colours last loaded
 cleanly for it, or the built-in theme of that appearance if none were.
 `dango.log` SHALL name the file, the line when there is one, and what is
 wrong, naming every missing role. The tray SHALL show
-`Theme "<name>" could not be loaded, see dango.log` until the theme loads.
+`Theme <name> didn't load, see dango.log` until the theme loads.
 
 #### Scenario: The named theme has no file
 
 - **WHEN** Dango starts with `theme = "nord"` and there is no
   `themes/nord.toml`
 - **THEN** the launcher follows the operating system with the built-in themes
-- **AND** the tray shows `Theme "nord" could not be loaded, see dango.log`
+- **AND** the tray shows `Theme nord didn't load, see dango.log`
 
 #### Scenario: A saved mistake keeps the last good colours
 
 - **WHEN** the launcher uses `nord` and the user saves `themes/nord.toml` with
-  a role removed
+  two roles removed
 - **THEN** the launcher keeps the colours `nord` had before the save
-- **AND** `dango.log` names `themes/nord.toml` and the missing role
+- **AND** `dango.log` names `themes/nord.toml` and both missing roles
 
 #### Scenario: Only one side is broken
 
@@ -228,8 +226,8 @@ wrong, naming every missing role. The tray SHALL show
 
 #### Scenario: The problem is fixed
 
-- **WHEN** the tray shows that `nord` could not be loaded and the user saves a
-  valid `themes/nord.toml`
+- **WHEN** the tray shows that `nord` didn't load and the user saves a valid
+  `themes/nord.toml`
 - **THEN** the launcher uses `nord` and the tray line is gone
 
 ### Requirement: The notice uses the same theme

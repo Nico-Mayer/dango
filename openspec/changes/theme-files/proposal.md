@@ -8,15 +8,16 @@ shows in light and in dark, with themes written as files, the way Zed does it.
 
 ## What Changes
 
-- A top-level `theme` setting in `config.toml`, in Zed's two shapes:
-  `theme = "nord"` always shows one theme; `[theme]` with `mode`, `light`, and
-  `dark` follows the operating system or forces one side.
+- A top-level `theme` setting in `config.toml` with two shapes. Static:
+  `theme = "nord"` always shows one theme. Dynamic: `[theme]` with `light` and
+  `dark` follows the operating system and names a theme for each side. There
+  is no `mode` key as in Zed: a forced side is the static form.
 - Themes are files: `themes/<id>.toml` in the config directory, one theme per
   file, the id is the file name. A theme file gives every colour role. There is
   no partial theme and no inheritance.
 - **BREAKING**: the built-in themes are renamed from Graphite and Paper to
-  `dark` and `light`. Both names are reserved: a file with either name is not
-  used.
+  `dark` and `light`. Both names are reserved: a file with either name is
+  never loaded.
 - **BREAKING**: six colour roles no component uses are removed from the
   theme: `canvas`, `background`, `accent-foreground`, `solid`,
   `solid-foreground`, and `unknown`. 19 roles remain.
@@ -31,6 +32,8 @@ shows in light and in dark, with themes written as files, the way Zed does it.
 
 - No theme picker, command, or preview in the launcher. Config only.
 - No partial themes, no `appearance` key, no theme that extends another.
+- No `mode` key and no problem report for a file named `dark.toml` or
+  `light.toml`.
 - No theming of sizes, radii, spacing, or type faces. Colour roles only.
 - No bundled themes beyond `dark` and `light`.
 - No change to the colour forms the view protocol takes for tiles.
@@ -39,8 +42,8 @@ shows in light and in dark, with themes written as files, the way Zed does it.
 
 ## Platforms
 
-Windows and macOS, same behaviour. Only "follow the system" reads an OS value,
-and it reads it the way the launcher does today.
+Windows and macOS, same behaviour. Only the dynamic form and the default read an OS
+value, the way the launcher does today.
 
 ## Capabilities
 
@@ -56,15 +59,18 @@ and it reads it the way the launcher does today.
   and bans theme files moves to `themes`; the colour requirement no longer
   speaks of exactly two themes.
 - `config-files`: `themes/*.toml` become user files; they share one schema;
-  they are user-owned.
+  they are user-owned, watched, and the one place where a left-out key is an
+  error.
 - `configuration`: `theme` joins the reserved top-level names.
 - `config-schema`: the config schema accepts both `theme` shapes, a theme
   schema exists, and the settings reference has a theme section.
+- `notice`: its colours come from the theme `themes` selects, not only from
+  the operating system's appearance.
 
 ## Impact
 
-- `ui/theme.slint`: presets renamed, the theme takes a mode and two optional
-  colour sets from Rust.
+- `ui/theme.slint`: presets renamed, the theme takes a light and a dark colour set
+  from Rust.
 - `src/config/`: the `theme` setting, theme file loading, schema, reference,
   a watch on `themes/`.
 - `src/shell.rs`, `src/slint_shell/`, `src/app/`: a way to hand the resolved

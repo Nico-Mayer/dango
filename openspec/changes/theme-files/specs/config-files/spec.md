@@ -105,3 +105,112 @@ entries, unknown keys, and every entry it did not change.
 
 - **WHEN** Dango runs with a theme file in use, valid or not
 - **THEN** the file's content is the same as the user last saved it
+
+### Requirement: An absent key means the default
+
+In every user file, a key left out SHALL mean its built-in default. No file
+SHALL have an empty value or placeholder that means "default" or "off". The
+colour roles of a theme file are the one exception: a theme has no default
+colours, so `themes` requires every role.
+
+#### Scenario: A quicklink without a browser
+
+- **WHEN** a quicklink entry has no `browser` key
+- **THEN** it opens in the default browser
+
+#### Scenario: A snippet without a keyword
+
+- **WHEN** a snippet entry has no `keyword` key
+- **THEN** the snippet has no keyword
+
+#### Scenario: A theme without a role
+
+- **WHEN** a theme file leaves out a colour role
+- **THEN** the role takes no default and the theme is invalid
+
+### Requirement: Edits apply live
+
+Dango SHALL watch `config.toml`, `snippets.toml`, `quicklinks.toml`, and the
+theme files, and apply a change without a restart. `auth.toml` SHALL be read
+each time a key is needed, so a change to it also applies without a restart.
+Dango's own writes SHALL NOT be treated as edits to react to.
+
+#### Scenario: Editing the config file re-applies it
+
+- **WHEN** the user edits and saves `config.toml` while Dango is running
+- **THEN** the changed settings take effect without restarting Dango
+
+#### Scenario: Editing a record updates the launcher
+
+- **WHEN** the user changes a snippet's template in `snippets.toml` while Dango runs
+- **THEN** using that snippet inserts the new text, without a restart
+
+#### Scenario: Deleting an entry removes the record
+
+- **WHEN** the user removes a record's table from its file
+- **THEN** that record no longer appears in the launcher
+
+#### Scenario: The app's own write does not loop
+
+- **WHEN** Dango creates `config.toml` or writes `snippets.toml` itself
+- **THEN** it does not re-apply its own write as though the user had edited it
+
+#### Scenario: Editing a theme file re-applies it
+
+- **WHEN** the user saves a theme file the `theme` setting names while Dango
+  is running
+- **THEN** the launcher uses the new colours without restarting Dango
+
+### Requirement: A bad file is reported, never fatal
+
+A user file is invalid when it is not valid TOML, a known key has a value of
+the wrong type or outside the values it allows, or, for a theme file, a colour
+role is missing. An unreadable or invalid file SHALL NOT crash Dango. Dango
+SHALL keep what last loaded cleanly, or the defaults if nothing has, and SHALL
+log the file's name, the line, and what is wrong. A watched file's problem
+SHALL show in the tray; `ai-providers` says how a bad `auth.toml` shows. Dango
+SHALL NOT write a shared file while it is invalid.
+
+#### Scenario: An invalid config keeps the last good configuration
+
+- **WHEN** the user saves a `config.toml` that does not parse
+- **THEN** Dango keeps running on the previously loaded configuration
+- **AND** the tray shows a problem and `dango.log` names `config.toml` and the line
+
+#### Scenario: An invalid config at startup falls back to defaults
+
+- **WHEN** Dango starts and the existing `config.toml` does not parse
+- **THEN** Dango starts on its built-in defaults
+- **AND** the error is surfaced rather than the app refusing to start
+
+#### Scenario: A value of the wrong type makes the file invalid
+
+- **WHEN** the user saves a config with `entries = "many"` in `[clipboard]`,
+  or a snippet with `name = 3`
+- **THEN** Dango keeps what loaded before
+- **AND** the logged error names the file, the setting, and its line
+
+#### Scenario: A value outside the allowed ones makes the file invalid
+
+- **WHEN** the user saves a file with `primary-action = "drop"` in
+  `[clipboard]`
+- **THEN** Dango keeps running on the previously loaded configuration
+- **AND** the logged error names the setting and its line
+
+#### Scenario: A malformed record file keeps the last good records
+
+- **WHEN** the user saves a `quicklinks.toml` that does not parse
+- **THEN** the quicklinks from the last good version are still offered
+- **AND** the logged error names `quicklinks.toml` and the line
+
+#### Scenario: An invalid shared file is not overwritten
+
+- **WHEN** `snippets.toml` does not parse and the user creates a snippet
+- **THEN** the snippet is refused with a message to fix the file first
+- **AND** the file is unchanged
+
+#### Scenario: A theme file without a role keeps the last good theme
+
+- **WHEN** the user saves the theme file in use with a colour role removed
+- **THEN** Dango keeps the colours that theme had before
+- **AND** the tray shows a problem and `dango.log` names the file and the role
