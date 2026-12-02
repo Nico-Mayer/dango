@@ -41,7 +41,7 @@
 - [x] 7.2 Windows hand check of the scrollbar, the one thing a test cannot see: with `dango-ui` on a debug build started with `DANGO_CONFIG_DIR` set to a scratch dir, set a static theme whose brightness is opposite to the system and open a list long enough to scroll. Verify with `take_screenshot`: note how the scrollbar looks; if it is in the wrong scheme, open a GitHub issue as the design's risk says. Result: with `theme = "light"` on a dark system the scrollbar is dark; issue #51.
 - [x] 7.3 Run the `ponytail-review` skill in a fresh subagent on this change's commits, without the apply context. Verify: the findings are reported to the author, who decides what to fix.
 
-- [ ] 7.4 macOS check, on the Mac: run `cargo test --lib -- watch::` (the watcher tests use real file events and were only run on Windows), then with `dango-ui` and a scratch `DANGO_CONFIG_DIR` save `theme = "nord"` with a `themes/nord.toml` and edit a colour in the file. Verify: the tests pass and `take_screenshot` shows the new colour without a restart.
+- [x] 7.4 macOS check, on the Mac: run `cargo test --lib -- watch::` (the watcher tests use real file events and were only run on Windows), then with `dango-ui` and a scratch `DANGO_CONFIG_DIR` save `theme = "nord"` with a `themes/nord.toml` and edit a colour in the file. Verify: the tests pass and `take_screenshot` shows the new colour without a restart. Result: the 5 watch tests pass; changing `popover` in `themes/nord.toml` recoloured the SearchBar in the running debug build.
 
 ## Workflow follow-up
 
