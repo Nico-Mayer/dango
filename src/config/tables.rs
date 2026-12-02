@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{AppSettings, CommandSettings, Hotkey, Output, ProviderSettings, Thinking};
+use super::{
+    AppSettings, CommandSettings, Hotkey, Output, ProviderSettings, ScheduleTable, Thinking,
+};
 use crate::extensions::clipboard::{Bounds, DEFAULT_EXCLUDED_APPLICATIONS, MEGABYTE};
 
 /// What Dango reads from any table, whatever else the extension keeps there.
@@ -178,6 +180,11 @@ pub struct DisplayTable {
     /// external monitor, "pointer" only the one under the mouse pointer.
     /// Default "all".
     pub monitors: BrightnessTarget,
+    /// Sets monitor brightness through the day along a curve. Absent means
+    /// off. A brightness command holds its level until the next point where
+    /// the curve changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<ScheduleTable>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]

@@ -502,6 +502,13 @@ impl Reference<'_> {
                 } else if item.get("properties").is_some() {
                     children.push((format!("{child_path}.<name>"), item.clone()));
                 }
+            } else if let Some(item) = resolved.get("items").filter(|v| v.is_object()) {
+                let (item, def) = resolve(schema, item);
+                if let Some(def) = def {
+                    self.enqueue(def);
+                } else if item.get("properties").is_some() {
+                    children.push((format!("{child_path}[]"), item.clone()));
+                }
             }
         }
         if let Some(item) = node
@@ -604,6 +611,12 @@ fn type_name(schema: &Value, property: &Value) -> String {
     {
         return format!("map of {}", type_name(schema, item));
     }
+    if let Some(item) = resolved.get("items").filter(|v| v.is_object()) {
+        let (node, def) = resolve(schema, item);
+        if def.is_some() || node.get("properties").is_some() {
+            return format!("list of {}", type_name(schema, item));
+        }
+    }
     match &resolved["type"] {
         Value::String(name) => name.clone(),
         Value::Array(names) => names
@@ -628,6 +641,8 @@ fn def_title(name: &str) -> String {
         "QuicklinkEntry" => "Quicklink",
         "ThemeSetting" => "Theme setting",
         "ThemeTable" => "Theme per appearance",
+        "ScheduleTable" => "Brightness schedule",
+        "CurvePoint" => "Curve point",
         other => other,
     }
     .to_string()
@@ -1211,6 +1226,61 @@ mod tests {
             actual == expected,
             "docs/config.md is out of date. Run:\n  env DANGO_UPDATE_DOCS=1 cargo test the_settings_reference_is_current"
         );
+    }
+
+    fn section_of(schema: &Value) -> String {
+        let mut out = String::new();
+        let mut reference = Reference {
+            schema,
+            out: &mut out,
+            pending: Vec::new(),
+            rendered: Vec::new(),
+        };
+        reference.section("`top`", "top", schema);
+        let pending = reference.pending.clone();
+        out + &pending.join(",")
+    }
+
+    #[test]
+    fn an_array_of_tables_lists_its_items_keys() {
+        let inline = json!({
+            "properties": {
+                "points": {
+                    "type": "array",
+                    "items": { "properties": { "at": { "type": "string" } } }
+                },
+                "names": { "type": "array", "items": { "type": "string" } }
+            }
+        });
+        let text = section_of(&inline);
+        assert!(text.contains("| `points` | list of object |"), "{text}");
+        assert!(text.contains("### `top.points[]`"), "{text}");
+        assert!(text.contains("| `at` | string |"), "{text}");
+        assert!(text.contains("| `names` | array |"), "{text}");
+
+        let by_ref = json!({
+            "$defs": { "CurvePoint": { "properties": { "at": { "type": "string" } } } },
+            "properties": {
+                "curve": { "type": "array", "items": { "$ref": "#/$defs/CurvePoint" } }
+            }
+        });
+        let text = section_of(&by_ref);
+        assert!(
+            text.contains("| `curve` | list of [Curve point](#curve-point) |"),
+            "{text}"
+        );
+        assert!(text.ends_with("CurvePoint"), "{text}");
+    }
+
+    #[test]
+    fn the_reference_shows_the_schedule_and_its_points() {
+        let text = reference_text();
+        assert!(text.contains("| `schedule` | [Brightness schedule](#brightness-schedule) |"));
+        assert!(text.contains("### Brightness schedule"));
+        assert!(text.contains("| `scale-percent` | map of integer |"));
+        assert!(text.contains("### Curve point"));
+        assert!(text.contains("| `at` | string |"));
+        assert!(text.contains("| `percent` | integer |"));
     }
 
     #[test]

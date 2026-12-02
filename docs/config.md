@@ -105,6 +105,7 @@ Settings for the Display extension.
 | `commands` | object |  |  | Per-command settings, keyed by command id. |
 | `enabled` | boolean |  |  | Whether the extension runs. Absent means enabled. |
 | `monitors` | string | `all` | `all`, `pointer` | Which monitors the brightness commands change. "all" changes every external monitor, "pointer" only the one under the mouse pointer. Default "all". |
+| `schedule` | [Brightness schedule](#brightness-schedule) |  |  | Sets monitor brightness through the day along a curve. Absent means off. A brightness command holds its level until the next point where the curve changes. |
 
 ### `display.commands`
 
@@ -342,6 +343,15 @@ One of:
 | `enabled` | boolean |  |  | Whether the command is offered. Absent means yes; false removes a command the extension ships. |
 | `hotkey` | [Hotkey](#hotkey) |  |  | A global hotkey that runs this command from anywhere. A no-view command runs without showing the launcher; a view command shows its view. |
 
+### Brightness schedule
+
+| Setting | Type | Default | Values | Description |
+| --- | --- | --- | --- | --- |
+| `curve` | list of [Curve point](#curve-point) |  |  | The points of the curve, in any order. Brightness moves in a straight line from each point to the next, also over midnight. |
+| `latitude` | number |  |  | Where you are, in degrees north of the equator. South is negative. |
+| `longitude` | number |  |  | Where you are, in degrees east of Greenwich. West is negative. |
+| `scale-percent` | map of integer |  |  | How much of the curve's level each monitor gets, from 1 to 100, keyed by the monitor's name as your display settings show it. A monitor not named gets 100. |
+
 ### Hotkey
 
 A hotkey: one chord that works on both platforms, such as `mod+shift+k` where `mod` is Cmd on macOS and Ctrl on Windows, or a chord per platform. The key is a physical position, so a non-US layout does not move it.
@@ -368,6 +378,13 @@ One of:
 
 - string
 - [Per-platform value](#per-platform-value)
+
+### Curve point
+
+| Setting | Type | Default | Values | Description |
+| --- | --- | --- | --- | --- |
+| `at` | string |  |  | When the point falls: a time like "23:00", or sunrise, noon, or sunset with an optional offset like "sunset-30m" or "sunrise+1h". |
+| `percent` | integer |  |  | Brightness at this point, from 0 to 100. |
 
 ### Per-platform value
 

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 mod files;
 pub mod hotkey;
 mod location;
+mod schedule;
 pub mod schema;
 mod store;
 mod tables;
@@ -26,6 +27,7 @@ pub mod watch;
 pub use files::{line_of, write_user_file, UserFile};
 pub use hotkey::{Hotkey, HotkeyError, ParsedHotkey, PerPlatform};
 pub use location::config_dir;
+pub use schedule::{Anchor, CurvePoint, ScheduleTable, SunEvent};
 pub use store::FileConfig;
 pub use tables::{
     table_name, AiCommandSettings, AiTable, ApplicationsTable, BrightnessTarget, ClipboardTable,
@@ -538,6 +540,128 @@ mod tests {
     fn an_unknown_brightness_target_names_the_setting() {
         let error = Config::parse(r#"display = { monitors = "focused" }"#).unwrap_err();
         assert!(error.to_string().contains("monitors"), "{error}");
+    }
+
+    fn schedule(body: &str) -> Result<Config, ConfigError> {
+        Config::parse(&format!("[display.schedule]\n{body}"))
+    }
+
+    fn schedule_problem(body: &str) -> String {
+        schedule(body).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn no_schedule_table_means_no_schedule() {
+        assert_eq!(Config::parse("").unwrap().display.schedule, None);
+        assert_eq!(
+            Config::parse(r#"display = { monitors = "pointer" }"#)
+                .unwrap()
+                .display
+                .schedule,
+            None
+        );
+    }
+
+    #[test]
+    fn a_schedule_with_sun_and_clock_points_is_read() {
+        let config = schedule(
+            r#"
+            latitude = 50.1
+            longitude = 8.7
+            curve = [
+              { at = "sunrise-30m", percent = 30 },
+              { at = "sunrise+1h",  percent = 90 },
+              { at = "noon",        percent = 70 },
+              { at = "sunset-1h",   percent = 55 },
+              { at = "sunset+30m",  percent = 30 },
+              { at = "23:00",       percent = 20 },
+            ]
+            "#,
+        )
+        .unwrap();
+        let table = config.display.schedule.unwrap();
+        assert_eq!(table.curve.len(), 6);
+        assert_eq!(table.curve[5].at.to_string(), "23:00");
+        assert_eq!(table.curve[5].percent, 20);
+        assert!(table.scale_percent.is_empty());
+    }
+
+    #[test]
+    fn a_scale_names_any_monitor_connected_or_not() {
+        let config = schedule(
+            r#"
+            latitude = 50
+            longitude = 8
+            curve = [{ at = "noon", percent = 70 }]
+            scale-percent = { "DELL U2717D" = 80, "Not Plugged In" = 1 }
+            "#,
+        )
+        .unwrap();
+        let table = config.display.schedule.unwrap();
+        assert_eq!(table.scale("dell u2717d"), 80);
+        assert_eq!(table.scale("not plugged in"), 1);
+    }
+
+    #[test]
+    fn a_schedule_problem_names_its_setting() {
+        const POINT: &str = r#"curve = [{ at = "noon", percent = 70 }]"#;
+        let cases = [
+            (
+                r#"latitude = 50
+                   longitude = 8
+                   curve = [{ at = "dusk", percent = 30 }]"#
+                    .to_string(),
+                "at must be",
+            ),
+            (
+                r#"latitude = 50
+                   longitude = 8
+                   curve = [{ at = "sunset+90s", percent = 30 }]"#
+                    .to_string(),
+                "at must be",
+            ),
+            (
+                r#"latitude = 50
+                   longitude = 8
+                   curve = [{ at = "noon", percent = 150 }]"#
+                    .to_string(),
+                "percent must be from 0 to 100",
+            ),
+            (format!("longitude = 8\n{POINT}"), "latitude"),
+            (format!("latitude = 50\n{POINT}"), "longitude"),
+            ("latitude = 50\nlongitude = 8".to_string(), "curve"),
+            (
+                "latitude = 50\nlongitude = 8\ncurve = []".to_string(),
+                "curve needs at least one point",
+            ),
+            (
+                format!("latitude = 91\nlongitude = 8\n{POINT}"),
+                "latitude must be from -90 to 90",
+            ),
+            (
+                format!("latitude = 50\nlongitude = 181\n{POINT}"),
+                "longitude must be from -180 to 180",
+            ),
+            (
+                r#"latitude = 50
+                   longitude = 8
+                   curve = [{ at = "sunrise+1h", percent = 30 }, { at = "sunrise+60m", percent = 40 }]"#
+                    .to_string(),
+                "at is the same for two points: sunrise+1h",
+            ),
+            (
+                format!("latitude = 50\nlongitude = 8\n{POINT}\nscale-percent = {{ \"A\" = 120 }}"),
+                "scale-percent must be from 1 to 100",
+            ),
+            (
+                format!("latitude = 50\nlongitude = 8\n{POINT}\nscale-percent = {{ \"A\" = 0 }}"),
+                "scale-percent must be from 1 to 100",
+            ),
+        ];
+        for (body, expected) in cases {
+            let problem = schedule_problem(&body);
+            assert!(problem.contains(expected), "{body}\n{problem}");
+        }
     }
 
     #[test]
