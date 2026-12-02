@@ -4,10 +4,8 @@ import { Palette } from "std-widgets.slint";
 import "fonts/Geist-Variable.ttf";
 import "fonts/GeistMono-Variable.ttf";
 
-struct ThemeColors {
-    canvas: color,
+export struct ThemeColors {
     chrome: color,
-    background: color,
     surface: color,
     popover: color,
     raised: color,
@@ -20,29 +18,23 @@ struct ThemeColors {
     muted: color,
     dim: color,
     accent: color,
-    accent-foreground: color,
-    solid: color,
-    solid-foreground: color,
     working: color,
     blocked: color,
     done: color,
     idle: color,
-    unknown: color,
     danger: color,
     shadow: color,
 }
 
 /// Every colour, radius, size, and type face on every surface. Colours use
 /// herdr's role names. The scheme follows the operating system through the
-/// std-widgets palette, which reads it when nothing sets it: Graphite when
-/// dark, Paper when light.
+/// std-widgets palette, which reads it when nothing sets it. Rust replaces
+/// `light-colors` and `dark-colors` when the config names a theme file.
 export global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
 
-    property <ThemeColors> graphite: {
-        canvas: #0f1012,
+    out property <ThemeColors> builtin-dark: {
         chrome: #141518,
-        background: #17181b,
         surface: #1b1c20,
         popover: #1f2024,
         raised: #26282d,
@@ -55,22 +47,16 @@ export global Theme {
         muted: #9a9ca4,
         dim: #6c6f77,
         accent: #a7b4c6,
-        accent-foreground: #101114,
-        solid: #ececee,
-        solid-foreground: #141518,
         working: #7aa2f7,
         blocked: #e6a85a,
         done: #7fc48a,
         idle: #6c6f77,
-        unknown: #4a4d54,
         danger: #ef7a6e,
         shadow: #00000080,
     };
 
-    property <ThemeColors> paper: {
-        canvas: #ecebe7,
+    out property <ThemeColors> builtin-light: {
         chrome: #f3f2ef,
-        background: #fbfaf8,
         surface: #ffffff,
         popover: #ffffff,
         raised: #efeeea,
@@ -83,23 +69,20 @@ export global Theme {
         muted: #62646b,
         dim: #8d8f95,
         accent: #5b6b82,
-        accent-foreground: #ffffff,
-        solid: #1c1c1f,
-        solid-foreground: #ffffff,
         working: #3b6fd0,
         blocked: #b8742a,
         done: #3f8a4c,
         idle: #8d8f95,
-        unknown: #b5b6ba,
         danger: #c8473b,
         shadow: #00000030,
     };
 
-    property <ThemeColors> colors: root.dark ? root.graphite : root.paper;
+    in property <ThemeColors> light-colors: root.builtin-light;
+    in property <ThemeColors> dark-colors: root.builtin-dark;
 
-    out property <color> canvas: root.colors.canvas;
+    property <ThemeColors> colors: root.dark ? root.dark-colors : root.light-colors;
+
     out property <color> chrome: root.colors.chrome;
-    out property <color> background: root.colors.background;
     out property <color> surface: root.colors.surface;
     out property <color> popover: root.colors.popover;
     out property <color> raised: root.colors.raised;
@@ -112,14 +95,10 @@ export global Theme {
     out property <color> muted: root.colors.muted;
     out property <color> dim: root.colors.dim;
     out property <color> accent: root.colors.accent;
-    out property <color> accent-foreground: root.colors.accent-foreground;
-    out property <color> solid: root.colors.solid;
-    out property <color> solid-foreground: root.colors.solid-foreground;
     out property <color> working: root.colors.working;
     out property <color> blocked: root.colors.blocked;
     out property <color> done: root.colors.done;
     out property <color> idle: root.colors.idle;
-    out property <color> unknown: root.colors.unknown;
     out property <color> danger: root.colors.danger;
     out property <color> shadow: root.colors.shadow;
 

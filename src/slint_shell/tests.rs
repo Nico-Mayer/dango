@@ -314,6 +314,45 @@ mod theme {
             assert_ne!(theme.get_selected(), theme.get_selection());
         }
     }
+
+    #[test]
+    fn a_colour_set_replaces_the_built_in() {
+        let h = Harness::new();
+        let palette = h.ui.global::<StdPalette>();
+        let theme = h.ui.global::<Theme>();
+        let red = Color::from_rgb_u8(0xff, 0, 0);
+        let mut colors = theme.get_builtin_dark();
+        colors.popover = red;
+        theme.set_dark_colors(colors);
+
+        palette.set_color_scheme(ColorScheme::Dark);
+        assert_eq!(theme.get_popover(), red);
+        palette.set_color_scheme(ColorScheme::Light);
+        assert_eq!(theme.get_popover(), Color::from_rgb_u8(0xff, 0xff, 0xff));
+    }
+
+    #[test]
+    fn a_file_theme_keeps_the_layout() {
+        let h = Harness::root(results(3));
+        let theme = h.ui.global::<Theme>();
+        let layout = || -> Vec<_> {
+            (1..=3)
+                .map(|n| {
+                    let row = h.row(&format!("Result {n}"));
+                    (row.absolute_position(), row.size())
+                })
+                .collect()
+        };
+        let before = layout();
+
+        let mut colors = theme.get_builtin_dark();
+        colors.popover = Color::from_rgb_u8(0xff, 0, 0);
+        colors.foreground = Color::from_rgb_u8(0, 0xff, 0);
+        theme.set_dark_colors(colors.clone());
+        theme.set_light_colors(colors);
+
+        assert_eq!(layout(), before);
+    }
 }
 
 mod atoms {

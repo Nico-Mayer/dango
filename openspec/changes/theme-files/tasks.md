@@ -8,9 +8,9 @@
 
 ## 2. Theme global
 
-- [ ] 2.1 In `ui/theme.slint` remove the roles `canvas`, `background`, `accent-foreground`, `solid`, `solid-foreground`, `unknown` from `ThemeColors`, both presets, and the `out` properties. Verify: `mise run check` compiles every `.slint` file.
-- [ ] 2.2 Rename the presets to `builtin-dark` and `builtin-light`, make them `out`, export `ThemeColors` (also from `ui/app.slint`), and add `light-colors` and `dark-colors` as in design decision 1. Verify: `the_scheme_picks_the_theme` and the other tests in `mod theme` of `src/slint_shell/tests.rs` pass unchanged.
-- [ ] 2.3 Add UI tests in `mod theme`: `a_colour_set_replaces_the_built_in` (a changed `dark-colors` changes `Theme.popover` only while the palette is dark) and `a_file_theme_keeps_the_layout` (same element sizes and positions with the built-in and with a changed colour set). Verify: `cargo test theme` passes.
+- [x] 2.1 In `ui/theme.slint` remove the roles `canvas`, `background`, `accent-foreground`, `solid`, `solid-foreground`, `unknown` from `ThemeColors`, both presets, and the `out` properties. Verify: `mise run check` compiles every `.slint` file.
+- [x] 2.2 Rename the presets to `builtin-dark` and `builtin-light`, make them `out`, export `ThemeColors` (also from `ui/app.slint`), and add `light-colors` and `dark-colors` as in design decision 1. Verify: `the_scheme_picks_the_theme` and the other tests in `mod theme` of `src/slint_shell/tests.rs` pass unchanged.
+- [x] 2.3 Add UI tests in `mod theme`: `a_colour_set_replaces_the_built_in` (a changed `dark-colors` changes `Theme.popover` only while the palette is dark) and `a_file_theme_keeps_the_layout` (same element sizes and positions with the built-in and with a changed colour set). Verify: `cargo test theme` passes.
 
 ## 3. Setting and resolver
 
