@@ -1,6 +1,6 @@
 [package]
 name = "dango"
-version = "6.12.0"
+version = "6.13.0"
 description = "Keyboard-first application launcher"
 authors = ["nimayer"]
 edition = "2021"

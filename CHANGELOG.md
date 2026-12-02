@@ -2,6 +2,24 @@
 
 All notable changes to Dango. Generated from commit history at release time.
 
+## [6.13.0] - 2026-12-02
+
+### Features
+
+- **theme:** Parse theme colours
+- **theme:** Take colour sets from outside
+- **theme:** Read the theme setting and files
+- **theme:** Show the theme the config names
+- **theme:** Add theme schema and reference
+
+### Fixes
+
+- **theme:** Tighten theme name handling
+- **ui:** Draw the scrollbar in theme colours
+
+### Documentation
+
+- **theme:** Describe themes and theme files
 ## [6.12.0] - 2026-11-23
 
 ### Features
