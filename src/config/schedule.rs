@@ -8,12 +8,9 @@ use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-const AT_PATTERN: &str =
-    r"^(([01]\d|2[0-3]):[0-5]\d|(sunrise|noon|sunset)([+-](\d{1,2}h(\d{1,2}m)?|\d{1,4}m))?)$";
+const AT_PATTERN: &str = r"^(([01]\d|2[0-3]):[0-5]\d|(sunrise|noon|sunset)([+-](([01]?\d|2[0-3])h([0-5]?\dm)?|\d{1,3}m))?)$";
 
 const AT_PROBLEM: &str = r#"at must be a time like "23:00", or sunrise, noon, or sunset with an offset like "sunset-30m""#;
-
-const MINUTES_PER_DAY: i32 = 24 * 60;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -39,11 +36,11 @@ pub struct ScheduleTable {
         deserialize_with = "scales",
         skip_serializing_if = "BTreeMap::is_empty"
     )]
+    #[schemars(schema_with = "scales_schema")]
     pub scale_percent: BTreeMap<String, u8>,
 }
 
 impl ScheduleTable {
-    /// The scale for a monitor, by its name ignoring case.
     pub fn scale(&self, monitor: &str) -> u8 {
         let wanted = monitor.to_lowercase();
         self.scale_percent
@@ -115,14 +112,15 @@ fn clock(text: &str) -> Option<time::Time> {
         return None;
     }
     time::Time::from_hms(
-        number(hour)?.try_into().ok()?,
-        number(minute)?.try_into().ok()?,
+        number(hour, 2, 23)?.try_into().ok()?,
+        number(minute, 2, 59)?.try_into().ok()?,
         0,
     )
     .ok()
 }
 
 /// `""`, or a sign and `<n>h`, `<n>m`, or `<n>h<n>m`, as signed minutes.
+/// Stays under a day, which the curve's window of days relies on.
 fn offset(text: &str) -> Option<i32> {
     if text.is_empty() {
         return Some(0);
@@ -133,20 +131,23 @@ fn offset(text: &str) -> Option<i32> {
         _ => return None,
     };
     let minutes = match rest.split_once('h') {
-        Some((hours, "")) => number(hours)?.checked_mul(60)?,
-        Some((hours, minutes)) => number(hours)?
-            .checked_mul(60)?
-            .checked_add(number(minutes.strip_suffix('m')?)?)?,
-        None => number(rest.strip_suffix('m')?)?,
+        Some((hours, "")) => number(hours, 2, 23)? * 60,
+        Some((hours, minutes)) => {
+            number(hours, 2, 23)? * 60 + number(minutes.strip_suffix('m')?, 2, 59)?
+        }
+        None => number(rest.strip_suffix('m')?, 3, 999)?,
     };
-    (minutes < MINUTES_PER_DAY).then_some(sign * minutes)
+    Some(sign * minutes)
 }
 
-fn number(digits: &str) -> Option<i32> {
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+fn number(digits: &str, longest: usize, highest: i32) -> Option<i32> {
+    if digits.is_empty()
+        || digits.len() > longest
+        || !digits.bytes().all(|byte| byte.is_ascii_digit())
+    {
         return None;
     }
-    digits.parse().ok()
+    digits.parse().ok().filter(|value| *value <= highest)
 }
 
 impl fmt::Display for Anchor {
@@ -195,6 +196,13 @@ impl<'de> Deserialize<'de> for Anchor {
 
 fn at_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "pattern": AT_PATTERN })
+}
+
+fn scales_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "object",
+        "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 100 }
+    })
 }
 
 fn latitude<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
@@ -320,11 +328,67 @@ mod tests {
 
     #[test]
     fn the_schema_pattern_agrees_with_the_reader() {
-        assert!(AT_PATTERN.contains("sunrise|noon|sunset"));
+        let pattern = regex::Regex::new(AT_PATTERN).unwrap();
+        for text in [
+            "23:00",
+            "00:00",
+            "24:00",
+            "7:00",
+            "07:5",
+            "12:60",
+            "sunrise",
+            "noon",
+            "sunset",
+            "dusk",
+            "sunset-",
+            "sunset+",
+            "sunset+h",
+            "sunset+m",
+            "sunset+90s",
+            "sunset30m",
+            "sunset+30m",
+            "sunset-999m",
+            "sunset+1000m",
+            "sunset+0030m",
+            "noon+1h",
+            "noon+01h",
+            "noon+001h",
+            "noon+23h",
+            "noon+24h",
+            "noon+99h",
+            "noon+1h30m",
+            "noon+1h5m",
+            "noon+1h59m",
+            "noon+1h60m",
+            "noon+1h100m",
+            "noon+1h30",
+            "noon+23h59m",
+            "noon+1h 30m",
+            "Noon",
+            " noon",
+            "noon ",
+            "sunrise+1h30m\n",
+            "",
+        ] {
+            assert_eq!(
+                pattern.is_match(text),
+                text.parse::<Anchor>().is_ok(),
+                "{text:?}"
+            );
+        }
         let schema = serde_json::to_value(schemars::schema_for!(CurvePoint)).unwrap();
         assert_eq!(schema["properties"]["at"]["pattern"], AT_PATTERN);
         assert_eq!(schema["properties"]["at"]["type"], "string");
         assert!(schema["properties"]["at"]["description"].is_string());
+    }
+
+    #[test]
+    fn the_schema_knows_the_range_of_a_scale() {
+        let schema = serde_json::to_value(schemars::schema_for!(ScheduleTable)).unwrap();
+        let scales = &schema["properties"]["scale-percent"];
+        assert_eq!(scales["additionalProperties"]["minimum"], 1);
+        assert_eq!(scales["additionalProperties"]["maximum"], 100);
+        assert!(scales["description"].is_string());
     }
 
     #[test]

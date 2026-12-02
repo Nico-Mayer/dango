@@ -1399,6 +1399,7 @@ dependencies = [
  "png",
  "process-wrap",
  "raw-window-handle",
+ "regex",
  "reqwest 0.13.5",
  "rolling-file",
  "rquickjs",
