@@ -75,9 +75,9 @@ value, the way the launcher does today.
   a watch on `themes/`.
 - `src/shell.rs`, `src/slint_shell/`, `src/app/`: a way to hand the resolved
   theme to the launcher and notice windows; a tray line for theme problems.
-- `src/slint_shell/render/grid.rs`: the hand-rolled colour parser gives way to
-  a crate, with no change in what tiles accept.
-- New dependency: one hex colour crate (see design).
+- `src/slint_shell/render/grid.rs`: tiles use the theme colour parser; they
+  keep taking `#rrggbb` only.
+- No new dependency (see design).
 - `AGENTS.md`: the theme paragraph and the "Rust never passes colour" rule.
 - `docs/config.md`, `README.md`: theme setting and theme files.
 - No change to the extension manifest or the view protocol.

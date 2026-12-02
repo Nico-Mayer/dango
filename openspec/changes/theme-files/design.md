@@ -158,22 +158,22 @@ removes the lines for the names it reported last time and adds the new ones,
 as `reload_js` does for extensions. No new field on `TrayStatus`.
 `report_problem` is not used, since a clean reload does not clear it.
 
-### 6. Colour parsing uses `hex_color`, behind a length check
+### 6. Colour parsing is hand-written
 
-Candidates:
+Candidates, and why neither fits:
 
-- `hex_color` 3.0.0: hexadecimal RGB and RGBA only. Chosen. Read in the
-  vendored source: `parse_rgb` also takes `#rgb`, `parse_rgba` also takes
-  `#rgba`, and its serde support uses `parse`, which takes all four forms. So
-  the theme colour type checks the length first (7 or 9 characters) and then
-  calls `parse_rgb` or `parse_rgba`, with its own `Deserialize` from a string.
-  The crate's `serde` feature stays off.
+- `hex_color` 3.0.0: hexadecimal RGB and RGBA only. Tried in task 1: its
+  `parse_rgb` also takes `#rgb`, `parse_rgba` also takes `#rgba`, and both
+  take a sign (`#+12345`). Refusing those needs a length check and a hex
+  digit check in front, after which the crate only turns digit pairs into
+  bytes.
 - `csscolorparser` 0.9.2: a full CSS colour parser, with named colours and
   functional forms. The schema pattern must accept exactly what the parser
-  accepts, so this crate would need a pre-check that is the whole parser.
+  accepts, so this crate would need the same pre-check.
 
-`grid.rs` uses the same length check with `parse_rgb` in place of
-`parse_color`. Tiles keep taking `#rrggbb` only, so the view protocol does not
+So `parse_color` in `src/config/themes.rs` is about ten lines: `#`, 6 or 8 hex
+digits, pairs to bytes. `grid.rs` uses its 6-digit form in place of its own
+parser. Tiles keep taking `#rrggbb` only, so the view protocol does not
 change; `#+12345`, which was accepted by accident, is now refused.
 
 The theme schema's colour pattern is `^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`, and

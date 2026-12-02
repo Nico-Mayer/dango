@@ -2,9 +2,9 @@
 
 ## 1. Colour parsing
 
-- [ ] 1.1 Add `hex_color` to `Cargo.toml` without its `serde` feature. Verify: `cargo build` passes.
-- [ ] 1.2 Add a theme colour type in `src/config/themes.rs`: length check (7 or 9 characters), then `parse_rgb` or `parse_rgba`, its own `Deserialize` from a string, and a schemars pattern. Verify: new test `a_colour_is_six_or_eight_hex_digits` accepts `#1f2024`, `#ffffff0d`, upper case, and refuses `#12345`, `#f00`, `#f00f`, `blue`, `#gggggg`, `1f2024`, `#+12345`.
-- [ ] 1.3 Replace `parse_color` in `src/slint_shell/render/grid.rs` with the same length check and `parse_rgb`. Verify: the existing grid tile tests pass unchanged, and new test `a_tile_takes_only_six_hex_digits` shows `#ff000080`, `#f00`, and `#+12345` give no colour.
+- [x] 1.1 Try `hex_color` for colour parsing. Result: it also takes a sign and the short forms, so it is not used; `design.md` decision 6 records why. Verify: `Cargo.toml` has no new dependency.
+- [x] 1.2 Add `parse_color` in `src/config/themes.rs`: `#` and 6 or 8 hex digits, nothing else. Verify: new test `a_colour_is_six_or_eight_hex_digits` accepts `#1f2024`, `#ffffff0d`, upper case, and refuses `#12345`, `#f00`, `#f00f`, `blue`, `#gggggg`, `1f2024`, `#+12345`.
+- [x] 1.3 Replace `parse_color` in `src/slint_shell/render/grid.rs` with the 6-digit form of the theme parser. Verify: the existing grid tile tests pass unchanged, and new test `a_tile_takes_only_six_hex_digits` shows `#ff000080`, `#f00`, and `#+12345` give no colour.
 
 ## 2. Theme global
 
@@ -32,7 +32,7 @@
 
 ## 6. Documentation
 
-- [ ] 6.1 Update `AGENTS.md`: the `Theme` paragraph in the tech stack (names `dark` and `light`, the two colour sets, "Rust passes colour only from a theme file"), and add under build facts that `hex_color`'s parse functions also take 3 and 4 digits. Verify: `rg -iw "graphite|paper" AGENTS.md ui src` finds nothing.
+- [ ] 6.1 Update `AGENTS.md`: the `Theme` paragraph in the tech stack (names `dark` and `light`, the two colour sets, "Rust passes colour only from a theme file"). Verify: `rg -iw "graphite|paper" AGENTS.md ui src` finds nothing.
 - [ ] 6.2 Add a short theme part to the `README.md` configuration section: the static and the dynamic `theme` shape and one line on `themes/<id>.toml`, linking to `docs/config.md`. Verify: new test `the_readme_theme_examples_parse` reads the two examples from the README and parses them as config.
 
 ## 7. Integration

@@ -158,14 +158,19 @@ fn tile(item: &GridItem, icons: &Icons) -> TileData {
 
 /// `#rrggbb`, the only colour form the protocol takes.
 fn parse_color(text: &str) -> Option<Color> {
-    let hex = text.strip_prefix('#')?;
-    if hex.len() != 6 {
-        return None;
+    let color = crate::config::themes::parse_rgb(text)?;
+    Some(Color::from_rgb_u8(color.r, color.g, color.b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tile_takes_only_six_hex_digits() {
+        assert_eq!(parse_color("#ff0000"), Some(Color::from_rgb_u8(0xff, 0, 0)));
+        for bad in ["#ff000080", "#f00", "#+12345"] {
+            assert_eq!(parse_color(bad), None, "{bad}");
+        }
     }
-    let value = u32::from_str_radix(hex, 16).ok()?;
-    Some(Color::from_rgb_u8(
-        (value >> 16) as u8,
-        (value >> 8) as u8,
-        value as u8,
-    ))
 }

@@ -20,6 +20,7 @@ mod location;
 pub mod schema;
 mod store;
 mod tables;
+pub mod themes;
 pub mod watch;
 
 pub use files::{line_of, write_user_file, UserFile};
