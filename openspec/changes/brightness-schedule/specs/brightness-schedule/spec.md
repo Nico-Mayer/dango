@@ -104,6 +104,12 @@ On a day when the sun does not rise or does not set at the configured location, 
 - **WHEN** the curve is read that day
 - **THEN** it is made of the `"23:00"` point alone
 
+#### Scenario: A sun point carried past midnight
+
+- **GIVEN** points `{ at = "sunset+8h", percent = 20 }` and `{ at = "05:00", percent = 60 }`, and a summer day when that sun point falls after 05:00
+- **WHEN** the local time passes midnight
+- **THEN** the curve keeps rising toward 60% without a jump
+
 #### Scenario: Only sun points in the polar night
 
 - **GIVEN** the same location, a week without sunrise, and a curve with only `"sunrise"` and `"sunset"` points
@@ -336,6 +342,11 @@ A `display.schedule` table with a missing `latitude`, `longitude`, or `curve`, a
 #### Scenario: An offset in another unit
 
 - **WHEN** the config file has a point `{ at = "sunset+90s", percent = 30 }`
+- **THEN** the file is invalid and the problem names `at`
+
+#### Scenario: An offset of a day or more
+
+- **WHEN** the config file has a point `{ at = "sunset+24h", percent = 30 }`
 - **THEN** the file is invalid and the problem names `at`
 
 #### Scenario: Two points at the same time

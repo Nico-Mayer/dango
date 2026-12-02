@@ -77,6 +77,8 @@ Rejected:
 
 Measured on the author's PC (three displays, two with DDC/CI): `GetPhysicalMonitorsFromHMONITOR`, which `ddc_winapi::Monitor::description()` returns, calls one monitor "Generic PnP Monitor" and the other "Dell U4025QW (DP)". The system's own names for them are `DELL U2717D` and `DELL U4025QW`. So the DDC/CI description cannot name a monitor in a config file: it is generic without a vendor driver and differs from what the user sees with one.
 
+`display-info` also says whether a display is built in (`is_builtin`). Built-in panels are left out of both lists, so a laptop's own screen is no longer opened and asked on every step, and the schedule does not retry it. Not tried on a laptop yet; the open laptop hand checks of `display-brightness` and `brightness-follows-pointer` cover it.
+
 `display-info` 0.5.10 gives both halves on Windows: `DisplayInfo::all()` returns each display's `friendly_name` (from `QueryDisplayConfig`, `monitorFriendlyDeviceName`, read in its source) and its `raw_handle`, an `HMONITOR`. `WindowsBrightness::external()` then walks those displays and opens each one's physical monitors with `ddc_winapi::get_physical_monitors_from_hmonitor`, as `under_pointer()` already does for one handle, naming them by `friendly_name`. `under_pointer()` gets its name the same way, through `DisplayInfo::from_point`. The dependency is Windows only.
 
 A side effect: the brightness commands' log lines carry the same names.
@@ -122,9 +124,9 @@ Rejected:
 One small hand-written function in the config module, no new crate and no new feature:
 
 - Clock: split on `:`, two numbers, then `time::Time::from_hms`, which checks the ranges.
-- Sun: the event name, then optional `+` or `-` and an offset of the form `<n>h`, `<n>m`, or `<n>h<n>m`.
+- Sun: the event name, then optional `+` or `-` and an offset of the form `<n>h`, `<n>m`, or `<n>h<n>m`. Hours go up to 23, minutes after hours up to 59, minutes alone up to 999, so an offset is always under a day and the pattern can say the same.
 
-The same grammar is the schema `pattern`, so the editor and Dango agree on what is valid.
+The same grammar is the schema `pattern`, so the editor and Dango agree on what is valid. One test runs a table of strings through both (`regex` as a dev-dependency, already in the lock file).
 
 Evaluated and not used:
 
@@ -136,8 +138,8 @@ Evaluated and not used:
 `src/extensions/display/curve.rs`, no clock, no I/O:
 
 - `resolve(schedule, day, offset) -> Vec<(OffsetDateTime, u8)>`: the day's points as instants. Sun points of an event that does not happen are dropped.
-- The working set is yesterday's, today's, and tomorrow's points, sorted by instant with a stable sort, so points on the same instant keep the order they were written in. With one point or more per day, "now" always sits between two of them, so wrapping over midnight needs no special case, and a clock point and a sun point that swap places are just sorted.
-- `level_at(points, now) -> Option<u8>`: the last point at or before `now` and the first point after it, straight line between them, rounded to a whole percent. Picking the last point at or before `now` makes same-instant points a step to the later-written one and keeps the span above zero. A day whose points all dropped out still gets a line from yesterday's last point to tomorrow's first. `None` only when none of the three days has a point.
+- The working set is the points of five days, two each way from today, sorted by instant with a stable sort, so points on the same instant keep the order they were written in. Three days would do for clock points, but a sun point's offset can carry it into the next or previous day (`sunset+8h`), and then the instance that falls on yesterday belongs to the day before it. With one point or more per day, "now" always sits between two of them, so wrapping over midnight needs no special case, and a clock point and a sun point that swap places are just sorted.
+- `level_at(points, now) -> Option<u8>`: the last point at or before `now` and the first point after it, straight line between them, rounded to a whole percent. Picking the last point at or before `now` makes same-instant points a step to the later-written one and keeps the span above zero. A day whose points all dropped out still gets a line from the last point before it to the first after it. `None` only when none of the five days has a point.
 - `resume_after(points, since) -> Option<OffsetDateTime>`: the first point after `since` whose level differs from the next point's in the sorted set. `None` for a curve with one level: the pause then lasts until an edit or a restart, which costs nothing, since such a curve never writes after its first apply.
 
 Local time: the offset for each day comes from `UtcOffset::local_offset_at` at that day's local noon, so a clock point stays on the wall clock across a daylight saving change. If the offset cannot be read, the service logs once and uses UTC, as the existing `now_local` callers do.
@@ -162,8 +164,8 @@ Rejected:
 
 Each tick (every 5 seconds; it does no DDC/CI work unless something is due) calls one function, `tick(state, schedule, now, monitors, log)`:
 
-1. No schedule: clear the state, done.
-2. Schedule differs from the one seen last tick: clear the state (pause included), so an edit applies at once.
+1. No schedule: forget the applied level, done.
+2. Schedule differs from the one seen last tick: forget the applied level and end the pause, so an edit applies at once. What was logged (monitor names, standing failures) is kept, so an edit does not log it again.
 3. Paused: if `now` has reached `resume_after`, clear the pause and the applied level; otherwise done.
 4. Target = `level_at(now)`. Equal to the applied level: done. This is what leaves a flat stretch alone.
 5. Take the bus lock, check the pause once more (a press may have landed), enumerate `external()`, and for each monitor read its range and write the level scaled for its name (see "A scale per monitor").
@@ -232,7 +234,7 @@ Windows gets platform code (monitor names), so its hand check covers that. The s
 - [On the day daylight saving time changes, the day's offset is the one at local noon, so clock points before the switch are one hour off that day] → Two days a year, in the small hours. Accepted.
 - [Monitors in standby are asked once a minute through the night] → Reads only, on the service thread. Whether a DDC/CI read wakes any monitor is not known; hand check 5.1 looks for it.
 - [A long ramp makes many small writes: 50 points of level are 50 writes per monitor] → Whether frequent DDC/CI brightness writes wear a monitor's memory is claimed in places and not verified here. A ramp writes far less often than holding the brightness hotkey does.
-- [A Windows laptop panel enumerates and never answers, so with only it attached the service retries every minute for good] → One failed read a minute; logged once. Beside an external monitor it costs five retries per level change.
+- [`display-info` skips a display it cannot read and says so only through the `log` crate, which Dango has no backend for] → Such a display ignores brightness with nothing in `dango.log`. Not seen; noted in AGENTS.md.
 - [Editing the curve takes up to one tick to show] → 5 seconds, fine for tuning a curve.
 - [`sun` returns 0 for a missing event rather than an error] → Guarded by the "more than a day away" check and a test at a polar location.
 - [The local offset cannot be read] → Logged once, UTC used; clock points are then off by the offset. Not seen on either platform with `time` 0.3.55.
