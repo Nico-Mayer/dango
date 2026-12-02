@@ -34,7 +34,7 @@ See design.md, "Hand checks", for why these exist.
 ## 6. Wrap-up
 
 - [ ] 6.1 Add any new platform trap or build fact found in groups 1 to 5 to AGENTS.md (at least: the DDC/CI description on Windows is "Generic PnP Monitor" without a vendor driver, so names come from the display configuration; what `sun` returns for a missing event; whether a DDC/CI read wakes a monitor in standby; whether monitors answer at different times after wake). Verify: `mise run check` and `cargo test` pass
-- [ ] 6.2 Run the `ponytail-review` skill in a fresh subagent on this change's commits, without the apply context; report findings to the author
+- [x] 6.2 Run the `ponytail-review` skill in a fresh subagent on this change's commits, without the apply context; report findings to the author
 
 ## Workflow follow-up
 
