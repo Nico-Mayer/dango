@@ -222,7 +222,8 @@ Windows gets platform code (monitor names), so its hand check covers that. The s
 
 ## Risks / Trade-offs
 
-- [`display-info` builds on the `windows` crate; if its version differs from the project's 0.62, a second copy is compiled] → Build time only. Task 3.1 looks at `cargo tree -d` and notes it.
+- [`display-info` builds on the `windows` crate] → It asks for 0.62, the version the project already uses, so `cargo tree -d` shows no new copy (checked in task 3.1).
+- [`DisplayInfo::all()` reads more than the name (size, scale, a device context per display), on every brightness step] → A few system calls per display, small beside one 60 ms DDC/CI message.
 - [A monitor's name on macOS (`ddc-macos` product name) may differ from what System Settings shows] → Not checked on the author's Mac yet; hand check 5.2 compares them. The logged name is what `scale-percent` matches either way.
 - [A scale makes the low end darker too: 80 on a curve at 10% gives 8%] → That is what a ratio does. A floor per monitor is the later answer if it is too dark.
 - [The level jumps when a pause ends, by as much as the manual change was] → Accepted by the author. It happens once, at a point of the curve.

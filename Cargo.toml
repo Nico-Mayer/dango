@@ -151,6 +151,8 @@ windows = { version = "0.62", features = [
 ] }
 windows-registry = "0.6"
 ddc-winapi = "0.2"
+# The names Windows shows for monitors; DDC/CI knows them only by driver.
+display-info = "0.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

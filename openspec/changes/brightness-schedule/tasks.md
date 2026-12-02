@@ -15,7 +15,7 @@
 
 ## 3. Monitor names
 
-- [ ] 3.1 Windows: add `display-info` under the Windows target and name monitors in `platform/windows/brightness.rs` from `DisplayInfo::all()` (`friendly_name`, `raw_handle`) for `external()` and from `DisplayInfo::from_point` for `under_pointer()`, opening each display's physical monitors with `ddc_winapi::get_physical_monitors_from_hmonitor` (design.md, "Monitor names on Windows"). Check the field and function names against the crate source under `~/.cargo/registry`. Run `cargo tree -d` and note in design.md whether a second `windows` version came in. Verify: `cargo build` and `cargo clippy --all-targets -- -D warnings` pass on Windows; the existing brightness tests pass; an `#[ignore]`d test prints the names `external()` returns, and on the author's PC they read `DELL U4025QW` and `DELL U2717D`, none "Generic PnP Monitor"
+- [x] 3.1 Windows: add `display-info` under the Windows target and name monitors in `platform/windows/brightness.rs` from `DisplayInfo::all()` (`friendly_name`, `raw_handle`) for `external()` and from `DisplayInfo::from_point` for `under_pointer()`, opening each display's physical monitors with `ddc_winapi::get_physical_monitors_from_hmonitor` (design.md, "Monitor names on Windows"). Check the field and function names against the crate source under `~/.cargo/registry`. Run `cargo tree -d` and note in design.md whether a second `windows` version came in. Verify: `cargo build` and `cargo clippy --all-targets -- -D warnings` pass on Windows; the existing brightness tests pass; an `#[ignore]`d test prints the names `external()` returns, and on the author's PC they read `DELL U4025QW` and `DELL U2717D`, none "Generic PnP Monitor"
 
 ## 4. Service
 
