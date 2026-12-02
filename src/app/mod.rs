@@ -68,11 +68,22 @@ pub struct Core {
     services: Services,
 }
 
-/// What the windows show, and the themes whose tray line says they didn't load.
+/// What the windows show, and the themes that didn't load in the last resolve.
 #[derive(Default)]
 struct ThemeState {
     resolved: ResolvedTheme,
-    reported: Vec<String>,
+    reported: Vec<themes::Problem>,
+}
+
+/// The problems the last resolve did not have, so a config save does not log
+/// the same broken theme again.
+fn unreported<'a>(
+    problems: &'a [themes::Problem],
+    previous: &'a [themes::Problem],
+) -> impl Iterator<Item = &'a themes::Problem> {
+    problems
+        .iter()
+        .filter(move |problem| !previous.contains(problem))
 }
 
 /// Resolves the theme the config names, logs what didn't load, and swaps the
@@ -84,15 +95,19 @@ fn resolve_theme(config: &FileConfig, previous: &ThemeState, tray: &mut TrayStat
         !previous
             .reported
             .iter()
-            .any(|name| *line == themes::problem_line(name))
+            .any(|problem| *line == themes::problem_line(&problem.name))
     });
-    for problem in &problems {
+    for problem in unreported(&problems, &previous.reported) {
         crate::log::append(&problem.log_line());
-        tray.problems.push(themes::problem_line(&problem.name));
     }
+    tray.problems.extend(
+        problems
+            .iter()
+            .map(|problem| themes::problem_line(&problem.name)),
+    );
     ThemeState {
         resolved,
-        reported: problems.into_iter().map(|problem| problem.name).collect(),
+        reported: problems,
     }
 }
 

@@ -239,32 +239,59 @@ pub fn resolve(
         ),
     };
     let mut problems = Vec::new();
-    let mut slot_or_previous = |name: &str, previous: Slot| {
-        slot(name, dir).unwrap_or_else(|error| {
-            if problems.iter().all(|p: &Problem| p.name != name) {
-                problems.push(Problem {
-                    name: name.to_string(),
-                    error,
-                });
-            }
-            previous
+    let mut failed = |name: &str, error| {
+        problems.push(Problem {
+            name: name.to_string(),
+            error,
         })
     };
-    let resolved = ResolvedTheme {
-        light: slot_or_previous(light, previous.light),
-        dark: slot_or_previous(dark, previous.dark),
+    let light_slot = slot(light, dir);
+    let resolved = if dark == light {
+        ResolvedTheme {
+            light: light_slot.as_ref().copied().unwrap_or(previous.light),
+            dark: light_slot.as_ref().copied().unwrap_or(previous.dark),
+        }
+    } else {
+        ResolvedTheme {
+            light: light_slot.as_ref().copied().unwrap_or(previous.light),
+            dark: slot(dark, dir).unwrap_or_else(|error| {
+                failed(dark, error);
+                previous.dark
+            }),
+        }
     };
+    if let Err(error) = light_slot {
+        failed(light, error);
+    }
     (resolved, problems)
 }
 
 fn slot(name: &str, dir: &Path) -> Result<Slot, ThemeError> {
-    match name {
-        LIGHT => Ok(Slot::BuiltinLight),
-        DARK => Ok(Slot::BuiltinDark),
-        // A name is a file in the folder, never a path out of it.
-        _ if name.contains(['/', '\\']) => Err(ThemeError::NotFound),
-        _ => ThemeColors::load(&dir.join(FOLDER).join(format!("{name}.toml"))).map(Slot::File),
+    // The file systems of both platforms ignore case, so `Dark` would
+    // otherwise open `dark.toml`.
+    if name.eq_ignore_ascii_case(LIGHT) {
+        return Ok(Slot::BuiltinLight);
     }
+    if name.eq_ignore_ascii_case(DARK) {
+        return Ok(Slot::BuiltinDark);
+    }
+    let file = format!("{name}.toml");
+    // A name is a file in the folder, never a path out of it: `C:x` would
+    // replace the whole path on Windows.
+    if Path::new(&file).file_name() != Some(std::ffi::OsStr::new(&file)) {
+        return Err(ThemeError::NotFound);
+    }
+    ThemeColors::load(&dir.join(FOLDER).join(file)).map(Slot::File)
+}
+
+/// A theme file with every role but those in `skip`, for tests.
+#[cfg(test)]
+pub(crate) fn theme_text(skip: &[&str]) -> String {
+    ROLES
+        .iter()
+        .filter(|(name, _)| !skip.contains(name))
+        .map(|(name, _)| format!("{name} = \"#102030\"\n"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -272,14 +299,6 @@ mod tests {
     use super::*;
 
     const HEX: &str = "#102030";
-
-    fn theme_text(skip: &[&str]) -> String {
-        ROLES
-            .iter()
-            .filter(|(name, _)| !skip.contains(name))
-            .map(|(name, _)| format!("{name} = \"{HEX}\"\n"))
-            .collect()
-    }
 
     fn full() -> ThemeColors {
         ThemeColors::parse(&theme_text(&[])).unwrap()
@@ -518,6 +537,25 @@ mod tests {
         assert_eq!(resolved.light, Slot::BuiltinDark);
         assert_eq!(resolved.dark, Slot::BuiltinDark);
         assert!(problems.is_empty());
+
+        let (resolved, problems) = resolve(
+            Some(&table(Some("Light"), Some("DARK"))),
+            dir.path(),
+            &ResolvedTheme::default(),
+        );
+        assert_eq!(resolved, ResolvedTheme::default());
+        assert!(problems.is_empty());
+    }
+
+    #[test]
+    fn a_name_in_both_slots_is_reported_once() {
+        let dir = dir_with(&[]);
+        let (_, problems) = resolve(
+            Some(&table(Some("nord"), Some("nord"))),
+            dir.path(),
+            &ResolvedTheme::default(),
+        );
+        assert_eq!(problems.len(), 1);
     }
 
     #[test]
@@ -539,9 +577,12 @@ mod tests {
     fn a_name_is_never_a_path() {
         let dir = dir_with(&[]);
         std::fs::write(dir.path().join("out.toml"), theme_text(&[])).unwrap();
-        let (resolved, problems) =
-            resolve(Some(&name("../out")), dir.path(), &ResolvedTheme::default());
-        assert_eq!(resolved, ResolvedTheme::default());
-        assert_eq!(problems.len(), 1);
+        std::fs::create_dir(dir.path().join(FOLDER)).unwrap();
+        for path in ["../out", "..\\out", "C:out", "sub/out"] {
+            let (resolved, problems) =
+                resolve(Some(&name(path)), dir.path(), &ResolvedTheme::default());
+            assert_eq!(resolved, ResolvedTheme::default(), "{path}");
+            assert_eq!(problems[0].error, ThemeError::NotFound, "{path}");
+        }
     }
 }

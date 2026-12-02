@@ -658,17 +658,7 @@ impl ThemeFile {
     }
 
     fn write(&self, skip: &[&str]) {
-        let text: String = themes::ROLES
-            .iter()
-            .filter(|(role, _)| !skip.contains(role))
-            .map(|(role, _)| {
-                format!(
-                    "{role} = \"#102030\"
-"
-                )
-            })
-            .collect();
-        std::fs::write(&self.path, text).unwrap();
+        std::fs::write(&self.path, themes::theme_text(skip)).unwrap();
     }
 
     fn setting(&self) -> String {
@@ -749,6 +739,19 @@ async fn a_broken_theme_keeps_the_last_good_one() {
     core.apply_theme();
     assert_eq!(shell.themes.lock().unwrap().len(), handed);
     assert_eq!(core.tray().problems, vec![file.line()]);
+}
+
+#[test]
+fn a_theme_problem_is_logged_once_until_it_changes() {
+    let problem = |error| themes::Problem {
+        name: "nord".into(),
+        error,
+    };
+    let missing = [problem(themes::ThemeError::NotFound)];
+    assert_eq!(super::unreported(&missing, &[]).count(), 1);
+    assert_eq!(super::unreported(&missing, &missing).count(), 0);
+    let broken = [problem(themes::ThemeError::Missing(vec!["hover"]))];
+    assert_eq!(super::unreported(&broken, &missing).count(), 1);
 }
 
 #[test]

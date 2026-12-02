@@ -686,11 +686,7 @@ mod tests {
     }
 
     fn theme_text(skip: &str) -> String {
-        themes::ROLES
-            .iter()
-            .filter(|(role, _)| *role != skip)
-            .map(|(role, _)| format!("{role} = \"#102030\"\n"))
-            .collect()
+        themes::theme_text(&[skip])
     }
 
     fn theme_errors(text: &str) -> Vec<String> {
