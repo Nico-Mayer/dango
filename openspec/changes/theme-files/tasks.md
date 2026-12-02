@@ -26,9 +26,9 @@
 
 ## 5. Schema and reference
 
-- [ ] 5.1 Generate the theme schema from `ThemeColors` (closed to the roles and `version`, every role required, colour pattern) and write it as `.schemas/theme.schema.json` from `schema::write_all`. Verify: tests `a_missing_role_is_flagged`, `a_misspelt_role_is_flagged`, `the_colour_pattern_agrees_with_the_parser`, and `first_start_writes_the_theme_schema` pass.
-- [ ] 5.2 Make the config schema accept both `theme` shapes, the table closed to `light` and `dark`, and add `theme` to the reserved names. Verify: tests `both_theme_shapes_are_accepted`, `an_unknown_key_in_the_theme_table_is_rejected`, and the existing `no_built_in_takes_a_reserved_table_name` with `theme` added pass.
-- [ ] 5.3 Add the theme section to `schema::reference` as in design decision 8: roles with descriptions, and both built-ins as full theme files read from the component. Regenerate `docs/config.md` with the command its test names. Verify: the reference test passes, and new test `a_built_in_from_the_reference_loads_as_a_theme` parses each printed built-in with the theme loader and gets the built-in colours back.
+- [x] 5.1 Generate the theme schema from `ThemeColors` (closed to the roles and `version`, every role required, colour pattern) and write it as `.schemas/theme.schema.json` from `schema::write_all`. Verify: tests `a_missing_role_is_flagged`, `a_misspelt_role_is_flagged`, `the_colour_pattern_agrees_with_the_parser`, and `first_start_writes_the_theme_schema` pass.
+- [x] 5.2 Make the config schema accept both `theme` shapes, the table closed to `light` and `dark`, and add `theme` to the reserved names. Verify: tests `both_theme_shapes_are_accepted`, `an_unknown_key_in_the_theme_table_is_rejected`, and the existing `no_built_in_takes_a_reserved_table_name` with `theme` added pass.
+- [x] 5.3 Add the theme section to `schema::reference` as in design decision 8: roles with descriptions, and both built-ins as full theme files read from the component. Regenerate `docs/config.md` with the command its test names. Verify: the reference test passes, and new test `a_built_in_from_the_reference_loads_as_a_theme` parses each printed built-in with the theme loader and gets the built-in colours back.
 
 ## 6. Documentation
 

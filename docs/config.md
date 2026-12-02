@@ -24,7 +24,7 @@ Every setting is optional; anything left out uses its built-in default. Dango ke
 | `screenshots` | object |  |  | Settings for the Screenshots extension. |
 | `snippets` | object |  |  | Settings for the Snippets extension. |
 | `system` | object |  |  | Settings for the System extension. |
-| `theme` | [ThemeSetting](#themesetting) |  |  | The theme to use. One name always shows that theme. A table with `light` and `dark` follows the system. A name is `dark`, `light`, or a file in `themes` without `.toml`. |
+| `theme` | [Theme setting](#theme-setting) |  |  | The theme to use. One name always shows that theme. A table with `light` and `dark` follows the system. A name is `dark`, `light`, or a file in `themes` without `.toml`. |
 | `updates` | object |  |  | Settings for the Updates extension. |
 | `version` | integer |  |  | The config schema version. Leave it at 1. |
 | `window-management` | object |  |  | Settings for the Window Management extension. |
@@ -295,14 +295,14 @@ Per-command settings, keyed by command id.
 | `open-list` | boolean |  |  | Show the list of suggestions whenever the prompt is empty, not only after you press Down. Escape on an empty prompt then hides the launcher. Default false. |
 | `reset-after-seconds` | integer |  |  | Seconds the launcher keeps what you were doing after it is hidden by the hotkey or by losing focus. Pressing the hotkey again within this time continues where you left off. Default 60. 0 resets to root search at once. |
 
-### ThemeSetting
+### Theme setting
 
 The theme to use. One name always shows that theme. A table with `light` and `dark` follows the system. A name is `dark`, `light`, or a file in `themes` without `.toml`.
 
 One of:
 
 - string
-- [ThemeTable](#themetable)
+- [Theme per appearance](#theme-per-appearance)
 
 ### Provider settings
 
@@ -353,7 +353,7 @@ A chord is one or more modifiers joined with `+`, then one key, all lowercase. A
 
 Or an object with a `macos` and a `windows` chord; a missing side means no binding there.
 
-### ThemeTable
+### Theme per appearance
 
 | Setting | Type | Default | Values | Description |
 | --- | --- | --- | --- | --- |
@@ -425,3 +425,86 @@ API keys for hosted AI providers, keyed by the provider's name in config.toml. D
 | --- | --- | --- | --- | --- |
 | `version` | integer |  |  | The file's schema version. Leave it at 1. |
 | `<name>` | string |  |  | The provider's API key. |
+
+## themes/<name>.toml
+
+One theme. Every colour is required, as `#rrggbb` or `#rrggbbaa`. Save it as `themes/<name>.toml` and name it in `theme` in config.toml.
+
+### Top level
+
+| Setting | Type | Default | Values | Description |
+| --- | --- | --- | --- | --- |
+| `accent` | string |  |  | Focus borders, the loading sweep, and accent tags. |
+| `blocked` | string |  |  | Status dot when input is needed. |
+| `border` | string |  |  | Lines and dividers. |
+| `chrome` | string |  |  | Fill of the ActionBar. |
+| `danger` | string |  |  | Failures and destructive actions. |
+| `dim` | string |  |  | Placeholder text. |
+| `done` | string |  |  | Status dot on success. |
+| `foreground` | string |  |  | Main text. |
+| `hover` | string |  |  | Fill of the row, tile, or action under the pointer. |
+| `idle` | string |  |  | Status dot of a queued step. |
+| `input` | string |  |  | Border of a form control. |
+| `muted` | string |  |  | Secondary text. |
+| `popover` | string |  |  | Fill of the SearchBar, the card, the action panel, and the notice. |
+| `raised` | string |  |  | Fill of tiles, loading shapes, and progress tracks. |
+| `selected` | string |  |  | Fill of the selected row, tile, or action. |
+| `selection` | string |  |  | Fill behind selected text. |
+| `shadow` | string |  |  | Shadow of the SearchBar, the card, and the action panel. |
+| `surface` | string |  |  | Fill of form controls. |
+| `version` | integer |  |  | The file's schema version. Leave it at 1. |
+| `working` | string |  |  | Status dot and progress fill while work runs. |
+
+### Built-in themes
+
+`dark` and `light` need no file. To start your own theme, copy one of them into a file and change the colours.
+
+`dark`:
+
+```toml
+#:schema ../.schemas/theme.schema.json
+chrome = "#141518"
+surface = "#1b1c20"
+popover = "#1f2024"
+raised = "#26282d"
+hover = "#ffffff0d"
+selected = "#ffffff14"
+selection = "#a7b4c647"
+border = "#ffffff12"
+input = "#ffffff21"
+foreground = "#ececee"
+muted = "#9a9ca4"
+dim = "#6c6f77"
+accent = "#a7b4c6"
+working = "#7aa2f7"
+blocked = "#e6a85a"
+done = "#7fc48a"
+idle = "#6c6f77"
+danger = "#ef7a6e"
+shadow = "#00000080"
+```
+
+`light`:
+
+```toml
+#:schema ../.schemas/theme.schema.json
+chrome = "#f3f2ef"
+surface = "#ffffff"
+popover = "#ffffff"
+raised = "#efeeea"
+hover = "#0000000a"
+selected = "#0000000f"
+selection = "#5b6b8238"
+border = "#00000014"
+input = "#00000026"
+foreground = "#1c1c1f"
+muted = "#62646b"
+dim = "#8d8f95"
+accent = "#5b6b82"
+working = "#3b6fd0"
+blocked = "#b8742a"
+done = "#3f8a4c"
+idle = "#8d8f95"
+danger = "#c8473b"
+shadow = "#00000030"
+```

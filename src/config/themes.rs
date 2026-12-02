@@ -167,6 +167,20 @@ impl ThemeColors {
     }
 }
 
+/// The theme as a file the user can save: the schema header, then every role.
+pub fn to_toml(colors: &ThemeColors) -> String {
+    let mut text = format!("#:schema ../.schemas/{SCHEMA_FILE}\n");
+    for (role, color) in colors.roles() {
+        let Rgba { r, g, b, a } = color;
+        text.push_str(&format!("{role} = \"#{r:02x}{g:02x}{b:02x}"));
+        if a != 0xff {
+            text.push_str(&format!("{a:02x}"));
+        }
+        text.push_str("\"\n");
+    }
+    text
+}
+
 /// What one appearance shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
@@ -336,6 +350,16 @@ mod tests {
             .roles()
             .iter()
             .all(|(_, color)| Some(*color) == parse_color(HEX)));
+    }
+
+    #[test]
+    fn a_printed_theme_loads_back() {
+        let mut colors = full();
+        colors.hover.a = 0x0d;
+        let text = to_toml(&colors);
+        assert!(text.starts_with("#:schema ../.schemas/theme.schema.json\nchrome = \"#102030\"\n"));
+        assert!(text.contains("hover = \"#1020300d\"\n"));
+        assert_eq!(ThemeColors::parse(&text), Ok(colors));
     }
 
     #[test]

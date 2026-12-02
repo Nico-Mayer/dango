@@ -7,8 +7,9 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use super::files::UserFile;
+use super::files::{UserFile, SCHEMA_DIR};
 use super::hotkey::{stands_alone, KEY_TOKENS, MODIFIER_TOKENS};
+use super::themes::{self, ThemeColors};
 use super::{table_name, Config};
 use crate::browser::Browser;
 use crate::extension::Manifest;
@@ -97,6 +98,33 @@ fn auth_schema() -> Value {
     })
 }
 
+/// One theme file: closed to `version` and the roles, every role required.
+pub fn theme_schema() -> Value {
+    let mut properties = Map::new();
+    properties.insert("version".into(), version_property());
+    for (role, description) in themes::ROLES {
+        properties.insert(
+            (*role).into(),
+            json!({
+                "type": "string",
+                "pattern": themes::COLOR_PATTERN,
+                "description": description
+            }),
+        );
+    }
+    let roles: Vec<&str> = themes::ROLES.iter().map(|(role, _)| *role).collect();
+    json!({
+        "$schema": DRAFT,
+        "title": "Dango theme",
+        "description": "One theme. Every colour is required, as `#rrggbb` or `#rrggbbaa`. \
+            Save it as `themes/<name>.toml` and name it in `theme` in config.toml.",
+        "type": "object",
+        "properties": properties,
+        "required": roles,
+        "additionalProperties": false
+    })
+}
+
 fn config_schema(manifests: &[Manifest]) -> Value {
     let mut schema = schemars::schema_for!(Config).to_value();
     strip_null(&mut schema);
@@ -117,23 +145,34 @@ pub fn render(schema: &Value) -> String {
 /// Writes every user file's schema under `dir`, returning one message per
 /// schema that could not be written.
 pub fn write_all(dir: &Path, manifests: &[Manifest]) -> Vec<String> {
+    let theme = write_text(
+        &dir.join(SCHEMA_DIR).join(themes::SCHEMA_FILE),
+        &render(&theme_schema()),
+    );
     UserFile::ALL
         .into_iter()
-        .filter_map(|file| write(dir, file, manifests).err())
+        .map(|file| write(dir, file, manifests))
+        .chain([theme])
+        .filter_map(Result::err)
         .collect()
 }
 
 /// Writes one schema unless the copy there already matches. Returns whether a
 /// write happened.
 pub fn write(dir: &Path, file: UserFile, manifests: &[Manifest]) -> Result<bool, String> {
-    let path = file.schema_path_in(dir);
-    let text = render(&generate(file, manifests));
-    if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+    write_text(
+        &file.schema_path_in(dir),
+        &render(&generate(file, manifests)),
+    )
+}
+
+fn write_text(path: &Path, text: &str) -> Result<bool, String> {
+    if std::fs::read_to_string(path).ok().as_deref() == Some(text) {
         return Ok(false);
     }
     path.parent()
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|_| std::fs::write(&path, &text))
+        .and_then(|_| std::fs::write(path, text))
         .map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(true)
 }
@@ -329,7 +368,10 @@ fn drop_unused_defs(schema: &mut Value) {
 /// The settings reference as Markdown: a part per user file, one table per
 /// object, every property with its type, default, allowed values, and
 /// description. Shared shapes from `$defs` are rendered once and linked to.
-pub fn reference(manifests: &[Manifest]) -> String {
+///
+/// `dark` and `light` are the built-in themes, which live in the Slint theme:
+/// the caller reads them from a component.
+pub fn reference(manifests: &[Manifest], dark: &ThemeColors, light: &ThemeColors) -> String {
     let mut out = String::from(
         "# Dango configuration\n\nEvery file in the config directory and every setting in it. \
          Generated from the code; do not edit by hand.\n",
@@ -358,7 +400,35 @@ pub fn reference(manifests: &[Manifest]) -> String {
             }
         }
     }
+    theme_reference(&mut out, dark, light);
     out
+}
+
+fn theme_reference(out: &mut String, dark: &ThemeColors, light: &ThemeColors) {
+    let schema = theme_schema();
+    let _ = writeln!(out, "\n## {}/<name>.toml\n", themes::FOLDER);
+    if let Some(description) = schema["description"].as_str() {
+        let _ = writeln!(out, "{description}");
+    }
+    Reference {
+        schema: &schema,
+        out,
+        pending: Vec::new(),
+        rendered: Vec::new(),
+    }
+    .section("Top level", "", &schema);
+    let _ = writeln!(
+        out,
+        "\n### Built-in themes\n\n`dark` and `light` need no file. To start your own theme, \
+         copy one of them into a file and change the colours."
+    );
+    for (name, colors) in [("dark", dark), ("light", light)] {
+        let _ = writeln!(
+            out,
+            "\n`{name}`:\n\n```toml\n{}```",
+            themes::to_toml(colors)
+        );
+    }
 }
 
 struct Reference<'a> {
@@ -556,6 +626,8 @@ fn def_title(name: &str) -> String {
         "PerPlatform" => "Per-platform value",
         "SnippetEntry" => "Snippet",
         "QuicklinkEntry" => "Quicklink",
+        "ThemeSetting" => "Theme setting",
+        "ThemeTable" => "Theme per appearance",
         other => other,
     }
     .to_string()
@@ -606,6 +678,129 @@ mod tests {
 
     fn schema() -> Value {
         generate(UserFile::Config, &builtin_manifests())
+    }
+
+    fn reference_text() -> String {
+        let (dark, light) = crate::slint_shell::builtin_themes();
+        reference(&builtin_manifests(), &dark, &light)
+    }
+
+    fn theme_text(skip: &str) -> String {
+        themes::ROLES
+            .iter()
+            .filter(|(role, _)| *role != skip)
+            .map(|(role, _)| format!("{role} = \"#102030\"\n"))
+            .collect()
+    }
+
+    fn theme_errors(text: &str) -> Vec<String> {
+        jsonschema::validator_for(&theme_schema())
+            .expect("the theme schema compiles")
+            .iter_errors(&instance(text))
+            .map(|error| error.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_complete_theme_is_accepted() {
+        assert_eq!(theme_errors(&theme_text("")), Vec::<String>::new());
+        assert!(theme_errors(&format!("version = 1\n{}", theme_text(""))).is_empty());
+    }
+
+    #[test]
+    fn a_missing_role_is_flagged() {
+        let errors = theme_errors(&theme_text("shadow"));
+        assert_eq!(errors.len(), 1);
+        assert!(
+            errors[0].contains("shadow") && errors[0].contains("required"),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn a_misspelt_role_is_flagged() {
+        let errors = theme_errors(&format!("{}acent = \"#000000\"\n", theme_text("")));
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].contains("acent"), "{errors:?}");
+    }
+
+    #[test]
+    fn the_colour_pattern_agrees_with_the_parser() {
+        for value in [
+            "#1f2024",
+            "#1F2024",
+            "#ffffff0d",
+            "#12345",
+            "#f00",
+            "#f00f",
+            "blue",
+            "#gggggg",
+            "1f2024",
+            "#+12345",
+            "#1f2024ff0",
+        ] {
+            let text = format!("{}accent = \"{value}\"\n", theme_text("accent"));
+            assert_eq!(
+                theme_errors(&text).is_empty(),
+                themes::parse_color(value).is_some(),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn first_start_writes_the_theme_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(write_all(dir.path(), &builtin_manifests()).is_empty());
+        let path = dir.path().join(SCHEMA_DIR).join(themes::SCHEMA_FILE);
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            render(&theme_schema())
+        );
+        assert!(!dir.path().join(themes::FOLDER).exists());
+    }
+
+    #[test]
+    fn both_theme_shapes_are_accepted() {
+        assert!(accepts("theme = \"nord\""));
+        assert!(accepts("[theme]\nlight = \"latte\"\ndark = \"nord\""));
+        assert!(accepts("[theme]\ndark = \"nord\""));
+    }
+
+    #[test]
+    fn an_unknown_key_in_the_theme_table_is_rejected() {
+        assert!(!accepts("[theme]\nnight = \"nord\""));
+        assert!(!accepts("theme = 3"));
+    }
+
+    #[test]
+    fn the_reference_shows_the_roles_and_the_built_in_themes() {
+        let text = reference_text();
+        assert!(text.contains("\n## themes/<name>.toml\n"));
+        for (role, description) in themes::ROLES {
+            assert!(
+                text.contains(&format!("| `{role}` | string |  |  | {description} |")),
+                "{role}"
+            );
+        }
+        assert!(text.contains("popover = \"#1f2024\"\n"));
+        assert!(text.contains("hover = \"#0000000a\"\n"));
+    }
+
+    #[test]
+    fn a_built_in_from_the_reference_loads_as_a_theme() {
+        let (dark, light) = crate::slint_shell::builtin_themes();
+        let text = reference(&builtin_manifests(), &dark, &light);
+        let printed: Vec<&str> = text
+            .split("```toml\n")
+            .skip(1)
+            .filter_map(|rest| rest.split("```").next())
+            .filter(|block| block.starts_with("#:schema ../.schemas/theme"))
+            .collect();
+        assert_eq!(printed.len(), 2);
+        assert_eq!(ThemeColors::parse(printed[0]), Ok(dark));
+        assert_eq!(ThemeColors::parse(printed[1]), Ok(light));
+        assert_ne!(dark, light);
     }
 
     fn validator() -> jsonschema::Validator {
@@ -844,7 +1039,8 @@ mod tests {
         assert!(properties["system"]["properties"].get("hotkeys").is_none());
     }
 
-    const RESERVED_TOP_LEVEL: [&str; 4] = ["version", "launcher", "hyperkey", "extensions"];
+    const RESERVED_TOP_LEVEL: [&str; 5] =
+        ["version", "launcher", "hyperkey", "theme", "extensions"];
 
     fn reserved_table_names<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
         ids.into_iter()
@@ -997,7 +1193,8 @@ mod tests {
         let blocker = dir.join("blocker");
         std::fs::write(&blocker, "").unwrap();
         let errors = write_all(&blocker, &builtin_manifests());
-        assert_eq!(errors.len(), UserFile::ALL.len());
+        assert_eq!(errors.len(), UserFile::ALL.len() + 1);
+        assert!(errors.last().unwrap().contains(themes::SCHEMA_FILE));
         for (file, error) in UserFile::ALL.into_iter().zip(&errors) {
             assert!(error.contains(&file.schema_file_name()), "{error}");
         }
@@ -1007,7 +1204,7 @@ mod tests {
     #[test]
     fn the_settings_reference_is_current() {
         let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/config.md"));
-        let expected = reference(&builtin_manifests());
+        let expected = reference_text();
         if std::env::var_os("DANGO_UPDATE_DOCS").is_some() {
             std::fs::write(path, &expected).expect("write docs/config.md");
         }
@@ -1022,7 +1219,7 @@ mod tests {
 
     #[test]
     fn the_reference_lists_every_property_once_per_shape() {
-        let text = reference(&builtin_manifests());
+        let text = reference_text();
         assert!(text.starts_with("# Dango configuration\n"));
         for file in UserFile::ALL {
             assert!(text.contains(&format!("\n## {}\n", file.file_name())));

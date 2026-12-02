@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use super::location::config_dir;
 
-const SCHEMA_DIR: &str = ".schemas";
+pub(super) const SCHEMA_DIR: &str = ".schemas";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserFile {

@@ -29,6 +29,20 @@ fn rgba(color: Color) -> Rgba {
     }
 }
 
+/// The built-in `dark` and `light`, read from a launcher component.
+#[cfg(test)]
+pub(crate) fn builtin_themes() -> (ThemeColors, ThemeColors) {
+    use slint::ComponentHandle;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let window = super::generated::LauncherWindow::new().unwrap();
+    let theme = window.global::<Theme>();
+    (
+        from_slint(&theme.get_builtin_dark()),
+        from_slint(&theme.get_builtin_light()),
+    )
+}
+
 macro_rules! convert {
     ($($role:ident)*) => {
         fn to_slint(colors: &ThemeColors) -> SlintColors {

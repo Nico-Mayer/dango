@@ -13,6 +13,9 @@ mod tests;
 mod theme;
 
 #[cfg(test)]
+pub(crate) use theme::builtin_themes;
+
+#[cfg(test)]
 pub(crate) fn render_headless(snapshot: crate::ui::Snapshot) -> generated::LauncherWindow {
     i_slint_backend_testing::init_no_event_loop();
     let ui = generated::LauncherWindow::new().unwrap();
