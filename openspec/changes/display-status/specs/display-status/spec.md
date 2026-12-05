@@ -27,7 +27,7 @@ The `display` extension SHALL contribute a view command titled `Display Status`,
 
 ### Requirement: The view opens without waiting for monitors
 
-`Display Status` SHALL show its list at once, with the schedule row and marked loading. The monitor rows SHALL appear when every external monitor has answered or failed to answer, and the list SHALL then stop loading. While a brightness change is in progress, the monitors SHALL be read after it ends. The view SHALL NOT update by itself after that.
+`Display Status` SHALL show its list at once, with the schedule row and marked loading. The monitor rows SHALL appear when every external monitor has answered or failed to answer, and the list SHALL then stop loading. While a brightness change is in progress, the monitors SHALL be read after the step in progress ends. The view SHALL NOT update by itself after that.
 
 #### Scenario: Opening the view
 
@@ -37,9 +37,9 @@ The `display` extension SHALL contribute a view command titled `Display Status`,
 
 #### Scenario: Opening during a brightness change
 
-- **GIVEN** the user holds the `Increase Brightness` hotkey
-- **WHEN** the user opens `Display Status` and releases the hotkey
-- **THEN** the monitor rows show the levels the hotkey left
+- **GIVEN** a brightness step in progress
+- **WHEN** the user opens `Display Status`
+- **THEN** the monitor rows show the levels that step left
 
 ### Requirement: Each external monitor has a row
 
