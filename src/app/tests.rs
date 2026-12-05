@@ -1470,14 +1470,18 @@ fn display_core(config: &str) -> (Arc<Core>, Arc<RecordingShell>) {
 #[tokio::test]
 async fn brightness_commands_are_found_by_name_and_keyword() {
     let (core, shell) = display_core("");
-    let both = [
+    let steps = [
         "dango.display.decrease-brightness",
         "dango.display.increase-brightness",
     ];
     for query in ["bright", "monitor", "display"] {
         type_query(&core, query);
         settle().await;
-        assert_eq!(root_ids(&shell), both, "{query}");
+        let ids = root_ids(&shell);
+        assert!(
+            steps.iter().all(|id| ids.contains(&id.to_string())),
+            "{query}: {ids:?}"
+        );
     }
     type_query(&core, "dim");
     settle().await;
@@ -1485,11 +1489,26 @@ async fn brightness_commands_are_found_by_name_and_keyword() {
 }
 
 #[tokio::test]
-async fn a_disabled_display_extension_offers_no_brightness_command() {
+async fn display_status_is_found_by_name_and_keyword() {
+    let (core, shell) = display_core("");
+    for query in ["display status", "brightness", "monitor", "schedule"] {
+        type_query(&core, query);
+        settle().await;
+        assert!(
+            root_ids(&shell).contains(&"dango.display.display-status".to_string()),
+            "{query}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_disabled_display_extension_offers_no_display_command() {
     let (core, shell) = display_core("display = { enabled = false }");
-    type_query(&core, "bright");
-    settle().await;
-    assert!(root_ids(&shell).is_empty());
+    for query in ["bright", "display status"] {
+        type_query(&core, query);
+        settle().await;
+        assert!(root_ids(&shell).is_empty(), "{query}");
+    }
 }
 
 fn screenshots_core(config: &str) -> (Arc<Core>, Arc<RecordingShell>) {

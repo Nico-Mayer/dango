@@ -114,6 +114,7 @@ Per-command settings, keyed by command id.
 | Setting | Type | Default | Values | Description |
 | --- | --- | --- | --- | --- |
 | `decrease-brightness` | [Command settings](#command-settings) |  |  | Settings for the decrease-brightness command. |
+| `display-status` | [Command settings](#command-settings) |  |  | Settings for the display-status command. |
 | `increase-brightness` | [Command settings](#command-settings) |  |  | Settings for the increase-brightness command. |
 
 ### `games`

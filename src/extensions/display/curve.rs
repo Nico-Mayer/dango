@@ -3,7 +3,7 @@
 
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
-use crate::config::{Anchor, ScheduleTable, SunEvent};
+use crate::config::{Anchor, CurvePoint, ScheduleTable, SunEvent};
 
 const MILLIS_PER_DAY: i64 = 86_400_000;
 
@@ -21,30 +21,57 @@ pub fn resolve(schedule: &ScheduleTable, day: Date, offset: UtcOffset) -> Vec<Po
         .curve
         .iter()
         .filter_map(|point| {
-            let at = match point.at {
-                Anchor::Clock(time) => day.with_time(time).assume_offset(offset),
-                Anchor::Sun {
-                    event,
-                    offset_minutes,
-                } => {
-                    let (sunrise, sunset) = sun?;
-                    let event = match event {
-                        SunEvent::Sunrise => sunrise,
-                        SunEvent::Noon => sunrise + (sunset - sunrise) / 2,
-                        SunEvent::Sunset => sunset,
-                    };
-                    event + Duration::minutes(i64::from(offset_minutes))
-                }
-            };
             Some(Point {
-                at,
+                at: instant(point, day, offset, sun)?,
                 percent: point.percent,
             })
         })
         .collect()
 }
 
-fn sun_times(
+/// Today's points in time order, each with the point it was written as.
+pub fn today<'a>(
+    schedule: &'a ScheduleTable,
+    now: OffsetDateTime,
+    offset_on: &dyn Fn(Date) -> UtcOffset,
+) -> Vec<(OffsetDateTime, &'a CurvePoint)> {
+    let day = now.to_offset(offset_on(now.date())).date();
+    let offset = offset_on(day);
+    let sun = sun_times(schedule, day, offset);
+    let mut points: Vec<_> = schedule
+        .curve
+        .iter()
+        .filter_map(|point| Some((instant(point, day, offset, sun)?, point)))
+        .collect();
+    points.sort_by_key(|(at, _)| *at);
+    points
+}
+
+fn instant(
+    point: &CurvePoint,
+    day: Date,
+    offset: UtcOffset,
+    sun: Option<(OffsetDateTime, OffsetDateTime)>,
+) -> Option<OffsetDateTime> {
+    Some(match point.at {
+        Anchor::Clock(time) => day.with_time(time).assume_offset(offset),
+        Anchor::Sun {
+            event,
+            offset_minutes,
+        } => {
+            let (sunrise, sunset) = sun?;
+            let event = match event {
+                SunEvent::Sunrise => sunrise,
+                SunEvent::Noon => sunrise + (sunset - sunrise) / 2,
+                SunEvent::Sunset => sunset,
+            };
+            event + Duration::minutes(i64::from(offset_minutes))
+        }
+    })
+}
+
+/// Sunrise and sunset of a local day, `None` when either does not happen.
+pub(super) fn sun_times(
     schedule: &ScheduleTable,
     day: Date,
     offset: UtcOffset,
@@ -116,7 +143,6 @@ pub fn resume_after(points: &[Point], since: OffsetDateTime) -> Option<OffsetDat
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::config::CurvePoint;
     use time::macros::{date, datetime, offset};
 
     const FRANKFURT: (f64, f64) = (50.11, 8.68);
@@ -231,6 +257,33 @@ pub(super) mod tests {
         assert_eq!(points[0].percent, 20);
         let now = datetime!(2026-12-15 10:00 UTC);
         assert_eq!(level_at(&window(&curve, now, &utc), now), Some(20));
+    }
+
+    #[test]
+    fn today_lists_the_points_in_time_order_with_their_anchors() {
+        let curve = schedule(&[("23:00", 20), ("sunset-30m", 55)]);
+        let now = datetime!(2026-12-02 10:00 UTC);
+        let points = today(&curve, now, &utc);
+        let (sunrise, sunset) = sun_times(&curve, date!(2026 - 12 - 02), UtcOffset::UTC).unwrap();
+        assert!(sunrise < sunset);
+        assert_eq!(points.len(), 2);
+        assert_eq!(points[0].0, sunset - Duration::minutes(30));
+        assert_eq!(points[0].1.at.to_string(), "sunset-30m");
+        assert_eq!(points[1].0, datetime!(2026-12-02 23:00 UTC));
+        assert_eq!(points[1].1.percent, 20);
+    }
+
+    #[test]
+    fn today_in_the_polar_night_keeps_only_the_clock_point() {
+        let curve = schedule_at(TROMSO, &[("sunrise", 80), ("23:00", 20)]);
+        let now = datetime!(2026-12-15 10:00 UTC);
+        assert_eq!(
+            sun_times(&curve, date!(2026 - 12 - 15), UtcOffset::UTC),
+            None
+        );
+        let points = today(&curve, now, &utc);
+        assert_eq!(points.len(), 1);
+        assert_eq!(points[0].1.percent, 20);
     }
 
     #[test]

@@ -2,20 +2,24 @@
 
 mod curve;
 mod schedule;
+mod status;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use time::OffsetDateTime;
 
-use crate::config::{BrightnessTarget, Config};
+use crate::config::{BrightnessTarget, Config, ScheduleTable};
 use crate::extension::{CommandDecl, Extension, InvocationMode, Manifest, Service, NAMED_ICON};
 use crate::invocation::{Command, InvocationContext, Outcome};
 use crate::platform::{BrightnessMonitors, Level, Monitor};
+use schedule::Clock;
+use status::Reading;
 
 pub const EXTENSION_ID: &str = "dango.display";
 pub const COMMAND_INCREASE: &str = "increase-brightness";
 pub const COMMAND_DECREASE: &str = "decrease-brightness";
+pub const COMMAND_STATUS: &str = "display-status";
 
 pub const NO_MONITOR: &str = "Turn on DDC/CI in your monitor's menu to change brightness";
 pub const REFUSED: &str = "Couldn't change monitor brightness";
@@ -112,6 +116,13 @@ impl Extension for DisplayExtension {
         let direction = match command_id {
             COMMAND_INCREASE => Direction::Up,
             COMMAND_DECREASE => Direction::Down,
+            COMMAND_STATUS => {
+                return Some(Arc::new(DisplayStatus {
+                    monitors: self.monitors.clone(),
+                    config: self.config.clone(),
+                    presses: self.presses.clone(),
+                }))
+            }
             _ => return None,
         };
         Some(Arc::new(BrightnessStep {
@@ -134,12 +145,14 @@ pub(crate) fn manifest() -> Manifest {
                 COMMAND_INCREASE,
                 "Increase Brightness",
                 "sun",
+                InvocationMode::NoView,
                 &["brightness", "brighter", "monitor", "display", "screen"],
             ),
             command(
                 COMMAND_DECREASE,
                 "Decrease Brightness",
                 "sun-dim",
+                InvocationMode::NoView,
                 &[
                     "brightness",
                     "dim",
@@ -149,21 +162,42 @@ pub(crate) fn manifest() -> Manifest {
                     "screen",
                 ],
             ),
+            command(
+                COMMAND_STATUS,
+                "Display Status",
+                "monitor",
+                InvocationMode::View,
+                &[
+                    "brightness",
+                    "monitor",
+                    "display",
+                    "screen",
+                    "schedule",
+                    "status",
+                ],
+            ),
         ],
         root_items: false,
         services: true,
     }
 }
 
-fn command(id: &str, title: &str, icon: &str, keywords: &[&str]) -> CommandDecl {
+/// A no-view command is a brightness step, which repeats while its hotkey is held.
+fn command(
+    id: &str,
+    title: &str,
+    icon: &str,
+    mode: InvocationMode,
+    keywords: &[&str],
+) -> CommandDecl {
     CommandDecl {
         id: id.into(),
         title: title.into(),
-        mode: InvocationMode::NoView,
+        repeats: mode == InvocationMode::NoView,
+        mode,
         icon: Some(format!("{NAMED_ICON}{icon}")),
         keywords: keywords.iter().map(|k| (*k).to_string()).collect(),
         alias: None,
-        repeats: true,
     }
 }
 
@@ -210,6 +244,63 @@ impl Command for BrightnessStep {
             Ok(message) => Outcome::Success(Some(message)),
             Err(message) => Outcome::Failure(message.into()),
         });
+    }
+}
+
+pub struct DisplayStatus {
+    monitors: Arc<dyn BrightnessMonitors>,
+    config: Arc<RwLock<Config>>,
+    presses: Arc<Presses>,
+}
+
+impl DisplayStatus {
+    fn schedule(&self) -> Option<ScheduleTable> {
+        self.config
+            .read()
+            .ok()
+            .and_then(|config| config.display.schedule.clone())
+    }
+}
+
+fn clock() -> Clock<'static> {
+    Clock {
+        now: OffsetDateTime::now_utc(),
+        offset_on: &schedule::local_offset,
+    }
+}
+
+fn read_all(monitors: Vec<Box<dyn Monitor>>) -> Vec<Reading> {
+    monitors
+        .into_iter()
+        .map(|mut monitor| {
+            let level = monitor.brightness().ok();
+            Reading::new(monitor.name().to_string(), level)
+        })
+        .collect()
+}
+
+impl Command for DisplayStatus {
+    fn invoke(&self, ctx: &InvocationContext) {
+        let manual = *lock(&self.presses.manual);
+        ctx.push_view(status::view(
+            self.schedule().as_ref(),
+            manual,
+            &clock(),
+            None,
+        ));
+        // The pause is read under the lock too, so a "Follow schedule now"
+        // that ran meanwhile is not shown undone.
+        let (readings, schedule, manual) = {
+            let _bus = lock(&self.presses.bus);
+            let readings = read_all(self.monitors.external());
+            (readings, self.schedule(), *lock(&self.presses.manual))
+        };
+        ctx.push_view(status::view(
+            schedule.as_ref(),
+            manual,
+            &clock(),
+            Some(&readings),
+        ));
     }
 }
 
@@ -751,6 +842,133 @@ mod tests {
         assert!(soon(|| holders(&extension) == 2));
     }
 
+    #[derive(Default)]
+    struct Views(Mutex<Vec<crate::protocol::ViewTree>>);
+
+    impl Sink for Views {
+        fn push_view(&self, tree: crate::protocol::ViewTree) {
+            self.0.lock().unwrap().push(tree);
+        }
+        fn finish(&self, _outcome: Outcome) {}
+    }
+
+    impl Views {
+        fn lists(&self) -> Vec<crate::protocol::ListView> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|tree| match &tree.view {
+                    crate::protocol::View::List(list) => list.clone(),
+                    _ => panic!("not a list"),
+                })
+                .collect()
+        }
+    }
+
+    fn one_level_config() -> Arc<RwLock<Config>> {
+        let mut config = Config::default();
+        config.display.schedule = Some(
+            toml::from_str(
+                r#"
+                latitude = 50.1
+                longitude = 8.7
+                curve = [{ at = "12:00", percent = 70 }]
+                "#,
+            )
+            .unwrap(),
+        );
+        Arc::new(RwLock::new(config))
+    }
+
+    fn open_status(extension: &DisplayExtension) -> (Arc<Views>, std::thread::JoinHandle<()>) {
+        let command = extension.command(COMMAND_STATUS).unwrap();
+        let views = Arc::new(Views::default());
+        let sink = views.clone();
+        let handle = std::thread::spawn(move || {
+            command.invoke(&InvocationContext::for_test("display.status", sink));
+        });
+        (views, handle)
+    }
+
+    fn schedule_subtitle(list: &crate::protocol::ListView) -> String {
+        list.items
+            .iter()
+            .find(|item| item.title == "Schedule")
+            .and_then(|item| item.subtitle.clone())
+            .unwrap()
+    }
+
+    #[test]
+    fn the_status_shows_the_schedule_first_and_the_monitors_after() {
+        let (first, _) = at(62);
+        let (second, _) = at(70);
+        let extension = DisplayExtension::new(
+            Arc::new(FakeMonitors::new(vec![first, second])),
+            Arc::default(),
+        );
+        let (views, handle) = open_status(&extension);
+        handle.join().unwrap();
+        let lists = views.lists();
+        assert_eq!(lists.len(), 2);
+        assert!(lists[0].loading);
+        assert_eq!(lists[0].items.len(), 1);
+        assert!(!lists[1].loading);
+        assert_eq!(lists[1].items.len(), 3);
+    }
+
+    #[test]
+    fn the_status_reads_the_monitors_after_a_running_change() {
+        let (answer, level) = at(50);
+        let extension =
+            DisplayExtension::new(Arc::new(FakeMonitors::new(vec![answer])), Arc::default());
+        let bus = lock(&extension.presses.bus);
+        let (views, handle) = open_status(&extension);
+        assert!(soon(|| views.lists().len() == 1));
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(views.lists().len(), 1, "waits for the change");
+        *level.lock().unwrap() = 80;
+        drop(bus);
+        handle.join().unwrap();
+        let monitor = &views.lists()[1].items[0];
+        assert!(matches!(
+            monitor.accessories.first(),
+            Some(crate::protocol::Accessory::Text { text }) if text == "80%"
+        ));
+    }
+
+    #[test]
+    fn the_status_reads_the_pause_under_the_bus_lock() {
+        let extension =
+            DisplayExtension::new(Arc::new(FakeMonitors::new(vec![])), one_level_config());
+        *lock(&extension.presses.manual) = Some(OffsetDateTime::now_utc());
+        let bus = lock(&extension.presses.bus);
+        let (views, handle) = open_status(&extension);
+        assert!(soon(|| views.lists().len() == 1));
+        assert_eq!(schedule_subtitle(&views.lists()[0]), "Paused");
+        *lock(&extension.presses.manual) = None;
+        drop(bus);
+        handle.join().unwrap();
+        assert_eq!(schedule_subtitle(&views.lists()[1]), "Following the curve");
+    }
+
+    #[test]
+    fn the_status_command_is_a_view_that_does_not_repeat() {
+        let manifest = manifest();
+        let status = manifest
+            .commands
+            .iter()
+            .find(|command| command.id == COMMAND_STATUS)
+            .unwrap();
+        assert_eq!(status.mode, InvocationMode::View);
+        assert!(!status.repeats);
+        assert!(manifest
+            .commands
+            .iter()
+            .filter(|command| command.id != COMMAND_STATUS)
+            .all(|command| command.repeats));
+    }
+
     #[test]
     fn the_extension_declares_its_service() {
         assert!(manifest().services);
@@ -854,11 +1072,6 @@ mod tests {
             maximum: 0,
         };
         assert_eq!(stepped(none, 1), None);
-    }
-
-    #[test]
-    fn both_brightness_commands_repeat_while_held() {
-        assert!(manifest().commands.iter().all(|command| command.repeats));
     }
 
     #[test]

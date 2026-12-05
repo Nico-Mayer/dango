@@ -58,7 +58,7 @@ pub struct Applied {
     pub failed: Vec<(String, String)>,
 }
 
-fn scaled(maximum: u16, percent: u8, scale: u8) -> u16 {
+pub(super) fn scaled(maximum: u16, percent: u8, scale: u8) -> u16 {
     let value = (u32::from(maximum) * u32::from(percent) * u32::from(scale) + 5_000) / 10_000;
     value.min(u32::from(maximum)) as u16
 }
@@ -200,7 +200,7 @@ pub fn tick(
 }
 
 /// The offset in force on a day, read at its noon.
-fn local_offset(day: Date) -> UtcOffset {
+pub(super) fn local_offset(day: Date) -> UtcOffset {
     static REPORTED: AtomicBool = AtomicBool::new(false);
     let noon = day.midnight().assume_utc() + Duration::hours(12);
     UtcOffset::local_offset_at(noon).unwrap_or_else(|_| {
