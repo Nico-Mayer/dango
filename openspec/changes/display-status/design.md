@@ -7,8 +7,8 @@ See `proposal.md` for why and `specs/display-status/spec.md` for behaviour. Buil
 - `src/extensions/display/mod.rs`: `Presses` holds the bus lock (`bus`), pending presses, and the time of the last manual change (`manual`). Every DDC/CI read or write happens under `bus`.
 - `src/extensions/display/schedule.rs`: `tick` decides when the service writes. `apply_all(monitors, percent, schedule)` writes the scaled level to each monitor. `scaled` is the value written. `local_offset` reads the offset for a day. The service's `State` (applied level, retries) lives on its own thread.
 - `src/extensions/display/curve.rs`: `resolve` gives a day's points as `Point { at, percent }`, without the anchor they came from. `window`, `level_at`, `resume_after` are pure.
-- `Monitor` is not `Send`. `Command::invoke` and `Extension::perform_action` both run off the main thread (actions through `spawn_blocking` in `Core::run_effect`), so both may block on the bus lock and DDC/CI.
-- `system` opens the config file in `OpenConfigFile::invoke` (`src/extensions/system/commands.rs`): `FileConfig::ensure_file`, then `OpenFile::open`, with the failures `CREATE_FAILED` and `OPEN_FAILED`.
+- `Monitor` is not `Send`. `Command::invoke` and `Extension::perform_action` both run off the main thread (commands on their own thread in `src/invocation.rs`, actions through `spawn_blocking` in `Core::run_effect`), so both may block on the bus lock and DDC/CI.
+- `scaled` and `local_offset` are private to `schedule.rs`; they become `pub(super)`. The manifest helper `command()` in `display/mod.rs` always declares `NoView` with `repeats: true`; it gains both as parameters.
 
 ## Goals / Non-Goals
 
@@ -40,7 +40,7 @@ Rejected:
 
 ### Opening: schedule row first, monitors after
 
-`invoke` pushes the list at once with the schedule row and `loading: true` (no DDC/CI needed for that row). Then it takes the bus lock, enumerates `external()`, reads each monitor's `brightness()`, drops the lock, and pushes the full list with `loading: false`. Taking the bus lock is what makes "Opening during a brightness change" wait for the change to end. A step holds the lock only for one round of writes, so a held hotkey can delay the read by one round each time; that is accepted.
+`invoke` pushes the list at once with the schedule row and `loading: true` (no DDC/CI needed for that row). Then it takes the bus lock, enumerates `external()`, reads each monitor's `brightness()`, reads the schedule and `presses.manual` again while still holding the lock, drops it, and pushes the full list with `loading: false`. Reading the pause under the lock means a "Follow schedule now" run from the loading view (which already offers it) is either finished before the read or waits for it, so the later push never shows the old pause. Taking the bus lock is what makes "Opening during a brightness change" wait for the change to end. A step holds the lock only for one round of writes, so a held hotkey can delay the read by one round each time; that is accepted.
 
 A reading is `{ name, level: Option<Level> }`; a failed read or a range of 0 is `None`, shown as "Not answering", the same rule `step_all` and `apply_all` use.
 
@@ -53,18 +53,20 @@ Inside:
 1. `points = window(schedule, now, offset_on)`, `level = level_at(&points, now)`.
 2. Paused = `manual` is set and `resume_after(&points, manual)` is `None` or later than `now`. That is the exact check `tick` makes. A pause whose end has passed but that the service has not cleared yet (up to one 5 second tick) shows as following, which is what the service is about to do.
 3. Scheduled value per monitor = `scaled(maximum, level, schedule.scale(name))`, matching when it equals the monitor's raw value. Comparing raw values, not percents, means a monitor the schedule just wrote always matches, and a 1-step difference on a monitor with a range above 100 still counts as off.
-4. Time words: a resume instant on today's local date reads `HH:MM`, on any later date "tomorrow HH:MM". `resume_after` looks at most two days ahead, and the first ramp start is within a day for any curve with two levels, so "tomorrow" is the only other day that occurs.
+4. Time words: a resume instant on today's local date reads `HH:MM`, tomorrow "tomorrow HH:MM", later its English weekday and time ("Sunday 06:00"). Later only happens when sun points drop out on some days (polar transitions). `resume_after` returning `None` reads "Paused": a curve with one level, or one reduced to one level by missing sun points.
 
-Today's points for the detail come from a new `curve::today(schedule, now, offset_on) -> Vec<(Point, &CurvePoint)>`: `resolve` for today's date, zipped with the written point it came from, sorted by instant. `resolve` keeps written order and drops missing sun points, so it gains an index in `Point` (`written: usize`) rather than a second resolver. Sunrise and sunset come from `sun_times`, made `pub(super)`; `None` shows "None today".
+Today's points for the detail come from a new `curve::today(schedule, now, offset_on) -> Vec<(OffsetDateTime, &CurvePoint)>`. The body of `resolve`'s closure moves into `instant(point, day, offset, sun) -> Option<OffsetDateTime>`; `resolve` and `today` both call it, so `Point` and its test literals stay as they are. `today` sorts by instant. Sunrise and sunset come from `sun_times`, made `pub(super)`; `None` shows "None today".
+
+The detail answers "when does today's curve move" from the Why: it lists the instants the schedule will act on, which is the part a user cannot work out by reading `config.toml`.
 
 ### Follow schedule now: synchronous in `perform_action`
 
 `perform_action` already runs on a blocking thread, so the action does its work in place:
 
 1. Read the schedule; no level now → `Failed("That action isn't available")`, the existing text for an action that does not apply (the action is not offered then, so this is only a race with a config edit).
-2. Take the bus lock. Clear `presses.manual`. `apply_all(external(), level, schedule)`.
+2. Take the bus lock. Clear `presses.manual`. `apply_all(external(), level, schedule)`, logging each `Applied.failed` line as the service does.
 3. Read the monitors again, still under the lock, and build the view with `manual = None`.
-4. Return `ActionOutcome::Replaced(view)` when any monitor took the level, `Failed(NO_MONITOR)` when none did.
+4. Return `ActionOutcome::Replaced(view)` when any monitor took the level. When none did, `Failed(REFUSED)` if any answered and `Failed(NO_MONITOR)` otherwise, the rule `step_all` uses. `Applied` gains an `answered` count for that.
 
 The service then sees no pause. If its `applied` level equals the target it writes nothing, which is right since the action just wrote it; otherwise it writes the same level again, which changes nothing on screen. Its retry state is left alone, so a monitor that keeps failing is still retried as `brightness-schedule` says.
 
@@ -82,12 +84,6 @@ Item ids are `monitor/<index>/<name>` (`index` keeps two monitors of one model a
 
 Rejected: **storing the last readings in the extension**: a second source of truth that goes stale between opens.
 
-### Open config file: one shared function
-
-The body of `OpenConfigFile::invoke` moves to `pub fn open_config(config: &FileConfig, opener: &dyn OpenFile) -> Result<(), &'static str>` in `src/extensions/system/commands.rs`, logging as today. `OpenConfigFile` calls it and maps to `succeed`/`fail`; the display action maps to `ActionOutcome::Done` (launcher hides, as after any finished action) or `Failed`. `DisplayExtension::new` gains `Arc<FileConfig>` and `Arc<dyn OpenFile>`; `startup.rs` passes the same ones `system` gets. `config` (the shared `RwLock`) still comes from `file_config.shared()`.
-
-Rejected: **running the `system` command from the action**: extensions do not invoke each other's commands, and disabling `system` would break the display view.
-
 ### Contracts and surfaces
 
 - Manifest: one more `View` command in a built-in. No contract change.
@@ -102,13 +98,13 @@ Written with the ux-writing skill and checked against `interface-copy` (sentence
 - Sections: "Monitors", "Schedule".
 - Tags: "On schedule" (accent), "Scheduled 62%" (danger while following, muted while paused), "Not answering" (danger).
 - Row: "No external monitors found".
-- Schedule row title "Schedule"; subtitles "Off", "Following the curve", "Paused until 16:00", "Paused until tomorrow 06:00", "Paused until you edit the curve", "No points near today"; accessory "62% now".
+- Schedule row title "Schedule"; subtitles "Off", "Following the curve", "Paused until 16:00", "Paused until tomorrow 06:00", "Paused until Sunday 06:00", "Paused", "No points near today"; accessory "62% now".
 - Metadata labels: "Brightness", "Scheduled", "Scale", "Now", "Location", "Sunrise", "Sunset"; values "40%", "80%", "50.11, 8.68", "16:30", "None today", "55% (sunset-30m)".
 - Detail without schedule: "Set brightness through the day with a schedule in the config file."
-- Actions: "Follow schedule now", "Copy monitor name", "Open config file".
-- Failures: existing "Turn on DDC/CI in your monitor's menu to change brightness", "That action isn't available", "Couldn't create the config file", "Couldn't open the config file". No new failure text.
+- Actions: "Follow schedule now", "Copy monitor name".
+- Failures: existing "Turn on DDC/CI in your monitor's menu to change brightness", "Couldn't change monitor brightness", "That action isn't available". No new failure text.
 
-`sunset-30m` in a point's value is the user's own config text, shown so they can find the point in the file; it is not an internal identifier.
+`sunset-30m` in a point's value is the point's `at` in the config file's own syntax, so the user can find the point there; it is not an internal identifier. It is the parsed anchor written back, so `sunset-90m` shows as `sunset-1h30m`.
 
 ### Hand checks
 
@@ -121,4 +117,7 @@ None. The change is platform-neutral, reads and writes monitors only through cod
 - ["On schedule" uses exact raw values: a monitor that rounds a written value (writes 49, reports 50) never matches] → Not seen with the author's monitors, whose reads return what was written. If one does, compare within one step of its range instead.
 - [A pause that ended in the last 5 seconds shows as following before the service writes] → At most one tick; the service writes right after.
 - [Follow schedule now can race the service's own write] → Both take the bus lock, so they never overlap on the bus; the second writes the same level.
+- [On a ramp the service writes up to 5 seconds after the curve's whole percent changes, so a row can show "Scheduled 63%" in the danger role for that long] → Accepted; reopening shows it matching.
+- [On a range above 100, two raw values can round to one percent, so a row can read "62%" beside "Scheduled 62%"] → Accepted; it is still off by one step, which the tag reports truthfully.
+- [`today` lists the points resolved for today's date, so `sunset+5h` can show as 01:00 under today, and yesterday's carried-over point is not listed] → Accepted for a list that only explains the curve; the level itself comes from `window`, which handles both.
 - [Item ids carry monitor names, which may contain `/`] → Only the part after the second `/` is the name, so a `/` inside a name survives.

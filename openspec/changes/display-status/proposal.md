@@ -2,7 +2,7 @@
 
 ## Why
 
-The brightness schedule works silently, so today the only way to see what it does is `dango.log` and the monitors themselves. Was a monitor skipped? Is the schedule paused, and until when? What level should it be at now? Which name does `scale-percent` want? A status view in root search answers all of this in one place.
+The brightness schedule works silently, so today the only way to see what it does is `dango.log` and the monitors themselves. Was a monitor skipped? Is the schedule paused, and until when? What level should it be at now, and when does today's curve move? Which name does `scale-percent` want? A status view in root search answers all of this in one place.
 
 ## What Changes
 
@@ -11,9 +11,8 @@ The brightness schedule works silently, so today the only way to see what it doe
   - One schedule row: off, following the curve, or paused until a time, with the curve's level now.
 - A detail pane beside the list. A monitor row shows its level, scheduled level, and scale. The schedule row shows the location, today's sunrise and sunset, and today's curve points with their clock times.
 - Actions:
-  - `Follow schedule now`: ends a pause and sets every monitor to the curve's level at once, then shows the refreshed status. This reverses the `brightness-schedule` non-goal "no UI to resume the schedule early", at the author's request.
+  - `Follow schedule now`: ends a pause and sets every monitor to the curve's level at once, then shows the refreshed status. This reverses the `brightness-schedule` non-goal "no UI to resume the schedule early", at the author's request; that open change is updated to match.
   - `Copy monitor name`: copies a monitor's name as `scale-percent` matches it.
-  - `Open config file`: opens `config.toml`, as the `system` command does.
 - The view is a snapshot taken when it opens, plus after `Follow schedule now`. It does not update live.
 - Platforms: Windows and macOS. Platform-neutral: it reads monitors through the existing `BrightnessMonitors` trait and the schedule through the existing curve code. No platform code.
 
@@ -26,6 +25,7 @@ The brightness schedule works silently, so today the only way to see what it doe
 - Showing the service's retry state (how many tries are left). A monitor that missed the level shows as not matching, which is what the user acts on.
 - Built-in laptop panels (out of scope for the `display` extension).
 - A root item or inline answer showing brightness without opening the command.
+- Opening the config file from the view. `Open Config File` in root search does that.
 - Linux (out of scope for the project).
 
 ## Capabilities
@@ -36,13 +36,12 @@ The brightness schedule works silently, so today the only way to see what it doe
 
 ### Modified Capabilities
 
-None. `brightness-schedule` and `display-brightness` are still in open changes (`brightness-schedule`, `display-brightness`, `brightness-follows-pointer`), not in `openspec/specs/`. Ending a pause early is stated in `display-status`, as one more way a pause ends beside those in `brightness-schedule`.
+None in `openspec/specs/`. `brightness-schedule` and `display-brightness` are still in open changes. The open `brightness-schedule` change gets one edit instead of a delta here: its pause requirement names "Follow schedule now" as a way a pause ends, and its proposal drops "resume it early" from its non-goals.
 
 ## Impact
 
-- `src/extensions/display/`: new `status` module (rows, detail, matching rule), a third command in the manifest, `perform_action` for the three actions. `DisplayExtension` gains a `FileConfig` and an `OpenFile` for `Open config file`.
-- `src/extensions/display/curve.rs`: exposes today's resolved points with the anchor each came from, and today's sunrise and sunset.
-- `src/extensions/display/schedule.rs`: `scaled`, `apply_all`, and `local_offset` reused by the status and by `Follow schedule now`.
-- `src/extensions/system/commands.rs`: the body of `OpenConfigFile` moves to a shared function both extensions call.
-- `src/app/startup.rs` and `src/app/tests.rs`: pass the new parts to `DisplayExtension::new`.
+- `src/extensions/display/`: new `status` module (rows, detail, matching rule), a third command in the manifest, `perform_action` for the two actions.
+- `src/extensions/display/curve.rs`: the instant of one point moves into a helper shared by `resolve` and a new `today`; today's sunrise and sunset exposed.
+- `src/extensions/display/schedule.rs`: `scaled`, `apply_all`, and `local_offset` reused by the status and by `Follow schedule now`; `Applied` counts monitors that answered.
+- `openspec/changes/brightness-schedule/`: the pause requirement and the non-goal above.
 - No manifest contract change, no view protocol change, no new crate, no new UI component.

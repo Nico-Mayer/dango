@@ -32,7 +32,7 @@ The `display` extension SHALL contribute a view command titled `Display Status`,
 #### Scenario: Opening the view
 
 - **WHEN** the user opens `Display Status` with two external monitors
-- **THEN** the schedule row and the loading marks are shown at once
+- **THEN** the schedule row is shown at once and the list is marked loading
 - **AND** both monitor rows appear soon after and the loading marks go away
 
 #### Scenario: Opening during a brightness change
@@ -100,7 +100,7 @@ While the curve has a level now, a monitor row SHALL compare the monitor with wh
 
 ### Requirement: The schedule row shows the schedule's state
 
-The list SHALL have a section "Schedule" with one row titled "Schedule". Its subtitle SHALL read "Off" without a schedule, "Following the curve" while it follows, "Paused until" followed by the time the pause ends, "Paused until you edit the curve" when the curve has one level, and "No points near today" when the curve has no level now. A time on another day than today SHALL be preceded by "tomorrow". While the curve has a level now, the row SHALL show it as that level followed by "now".
+The list SHALL have a section "Schedule" with one row titled "Schedule". Its subtitle SHALL read "Off" without a schedule, "Following the curve" while it follows, "Paused until" followed by the time the pause ends, "Paused" when the curve has one level, and "No points near today" when the curve has no level now. A time tomorrow SHALL be preceded by "tomorrow", a later one by its weekday. While the curve has a level now, the row SHALL show it as that level followed by "now".
 
 #### Scenario: Following the curve
 
@@ -124,7 +124,7 @@ The list SHALL have a section "Schedule" with one row titled "Schedule". Its sub
 
 - **GIVEN** a curve whose points all have 70%, and the user ran `Decrease Brightness`
 - **WHEN** the user opens `Display Status`
-- **THEN** the schedule row reads "Paused until you edit the curve"
+- **THEN** the schedule row reads "Paused"
 
 #### Scenario: No schedule
 
@@ -140,7 +140,7 @@ The list SHALL have a section "Schedule" with one row titled "Schedule". Its sub
 
 ### Requirement: The detail pane explains the selected row
 
-The list SHALL show the selected row's detail beside it. A monitor's detail SHALL list its level and, while the curve has a level now, its scheduled level and scale. The schedule row's detail SHALL list the level now, the location, today's sunrise and sunset, and today's points in time order, each with clock time, level, and, for a sun point, its `at` as written. Without a schedule, the detail SHALL say how to add one.
+The list SHALL show the selected row's detail beside it. A monitor's detail SHALL list its level and, while the curve has a level now, its scheduled level and scale. The schedule row's detail SHALL list the level now, the location, today's sunrise and sunset, and today's points in time order, each with clock time, level, and, for a sun point, its `at`. Without a schedule, the detail SHALL say how to add one.
 
 #### Scenario: A scaled monitor's detail
 
@@ -170,7 +170,7 @@ The list SHALL show the selected row's detail beside it. A monitor's detail SHAL
 
 ### Requirement: Follow schedule now ends a pause and applies the curve
 
-While the schedule has a level now, every monitor row and the schedule row SHALL offer "Follow schedule now", the schedule row as its primary action. It SHALL end a pause, set every external monitor to the curve's level times its scale, and replace the view with a fresh status while the launcher stays open. It SHALL NOT show the notice. When no monitor takes the level, the failure ticker SHALL read "Turn on DDC/CI in your monitor's menu to change brightness", and the pause SHALL still end.
+While the schedule has a level now, every monitor row and the schedule row SHALL offer "Follow schedule now", the schedule row as its primary action. It SHALL end a pause, set every external monitor to the curve's level times its scale, and replace the view with a fresh status while the launcher stays open. It SHALL NOT show the notice. When no monitor takes the level, it SHALL fail as a brightness command does (see `display-brightness`), and the pause SHALL still end.
 
 #### Scenario: Ending a pause early
 
@@ -198,6 +198,12 @@ While the schedule has a level now, every monitor row and the schedule row SHALL
 - **THEN** the failure ticker reads "Turn on DDC/CI in your monitor's menu to change brightness"
 - **AND** the schedule is no longer paused, so it sets the monitors when they answer
 
+#### Scenario: Every monitor refuses
+
+- **GIVEN** monitors that answer but reject every new level
+- **WHEN** the user runs "Follow schedule now"
+- **THEN** the failure ticker reads "Couldn't change monitor brightness"
+
 #### Scenario: Not offered without a level
 
 - **GIVEN** a config file without `display.schedule`
@@ -218,13 +224,3 @@ A monitor row SHALL offer "Copy monitor name" as its primary action. It SHALL pu
 - **GIVEN** a monitor row with the tag "Not answering"
 - **WHEN** the user presses Enter on it
 - **THEN** the clipboard holds that monitor's name
-
-### Requirement: The config file can be opened from the view
-
-Every row SHALL offer "Open config file", the primary action of the schedule row while the schedule has no level now and of the "No external monitors found" row. It SHALL open the config file as the `Open Config File` command does, creating it first when it is missing.
-
-#### Scenario: Opening the config file
-
-- **GIVEN** a config file without `display.schedule`
-- **WHEN** the user selects the schedule row and presses Enter
-- **THEN** the config file opens

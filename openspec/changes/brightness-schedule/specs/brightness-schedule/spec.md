@@ -220,7 +220,7 @@ A monitor's name SHALL be the name the operating system shows for it in its disp
 
 ### Requirement: A manual change holds until the curve next moves on
 
-When a brightness command succeeds, the schedule SHALL pause for every monitor: Dango SHALL NOT set brightness by itself until the next curve point whose level differs from the level of the point after it. At that point the schedule SHALL take over again and set the monitors to the curve's level. A pause SHALL NOT outlive a restart of Dango.
+When a brightness command succeeds, the schedule SHALL pause for every monitor: Dango SHALL NOT set brightness by itself until the next curve point whose level differs from the level of the point after it. At that point the schedule SHALL take over again and set the monitors to the curve's level. "Follow schedule now" in `Display Status` SHALL also end a pause (see `display-status`). A pause SHALL NOT outlive a restart of Dango.
 
 #### Scenario: A press on a flat stretch
 

@@ -32,7 +32,7 @@ Sun elevation alone is the wrong signal: the author's room has a northeast windo
 - Finding the location automatically. The user writes it.
 - Colour temperature or night light.
 - Keeping the pause across a restart of Dango.
-- Commands or UI to turn the schedule on, off, or resume it early.
+- Commands or UI to turn the schedule on or off. Ending a pause early is `Follow schedule now` in the `display-status` change.
 - Built-in laptop panels (out of scope for the `display` extension).
 - Linux (out of scope for the project).
 
