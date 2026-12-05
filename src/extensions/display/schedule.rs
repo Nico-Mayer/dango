@@ -54,6 +54,8 @@ struct Retry {
 
 pub struct Applied {
     pub took: usize,
+    /// Monitors that reported a range, whether or not they took the level.
+    pub answered: usize,
     /// Monitor name and log line, one per monitor that did not take the level.
     pub failed: Vec<(String, String)>,
 }
@@ -70,6 +72,7 @@ pub fn apply_all(
 ) -> Applied {
     let mut applied = Applied {
         took: 0,
+        answered: 0,
         failed: Vec::new(),
     };
     for mut monitor in monitors {
@@ -77,10 +80,13 @@ pub fn apply_all(
         let problem = match monitor.brightness() {
             Err(error) => Some(format!("brightness: {name} did not answer: {error}")),
             Ok(level) if level.maximum == 0 => Some(format!("brightness: {name} reports no range")),
-            Ok(level) => monitor
-                .set_brightness(scaled(level.maximum, percent, schedule.scale(&name)))
-                .err()
-                .map(|error| format!("brightness: {name} refused: {error}")),
+            Ok(level) => {
+                applied.answered += 1;
+                monitor
+                    .set_brightness(scaled(level.maximum, percent, schedule.scale(&name)))
+                    .err()
+                    .map(|error| format!("brightness: {name} refused: {error}"))
+            }
         };
         match problem {
             Some(line) => applied.failed.push((name, line)),

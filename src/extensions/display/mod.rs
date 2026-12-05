@@ -100,6 +100,39 @@ impl DisplayExtension {
     }
 }
 
+impl DisplayExtension {
+    /// Ends a pause and applies the curve's level at once, then shows the
+    /// monitors as they are after it.
+    fn follow_now(&self, clock: &Clock<'_>) -> ActionOutcome {
+        let schedule = schedule_of(&self.config);
+        let (Some(schedule), Some(level)) = (
+            schedule.as_ref(),
+            status::level_now(schedule.as_ref(), clock),
+        ) else {
+            return ActionOutcome::Failed(UNAVAILABLE.into());
+        };
+        let (applied, readings) = {
+            let _bus = lock(&self.presses.bus);
+            *lock(&self.presses.manual) = None;
+            let applied = schedule::apply_all(self.monitors.external(), level, schedule);
+            (applied, read_all(self.monitors.external()))
+        };
+        for (_, line) in &applied.failed {
+            crate::log::append(line);
+        }
+        match (applied.took, applied.answered) {
+            (0, 0) => ActionOutcome::Failed(NO_MONITOR.into()),
+            (0, _) => ActionOutcome::Failed(REFUSED.into()),
+            _ => ActionOutcome::Replaced(Box::new(status::view(
+                Some(schedule),
+                None,
+                clock,
+                Some(&readings),
+            ))),
+        }
+    }
+}
+
 impl Extension for DisplayExtension {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -145,6 +178,7 @@ impl Extension for DisplayExtension {
     ) -> ActionOutcome {
         match (action_id, status::monitor_name(item_id)) {
             (status::ACTION_COPY_NAME, Some(name)) => ActionOutcome::CopyToClipboard(name.into()),
+            (status::ACTION_FOLLOW, _) => self.follow_now(&clock()),
             _ => ActionOutcome::Failed(UNAVAILABLE.into()),
         }
     }
@@ -271,11 +305,15 @@ pub struct DisplayStatus {
 
 impl DisplayStatus {
     fn schedule(&self) -> Option<ScheduleTable> {
-        self.config
-            .read()
-            .ok()
-            .and_then(|config| config.display.schedule.clone())
+        schedule_of(&self.config)
     }
+}
+
+fn schedule_of(config: &RwLock<Config>) -> Option<ScheduleTable> {
+    config
+        .read()
+        .ok()
+        .and_then(|config| config.display.schedule.clone())
 }
 
 fn clock() -> Clock<'static> {
@@ -1006,6 +1044,124 @@ mod tests {
             act("schedule", status::ACTION_COPY_NAME),
             ActionOutcome::Failed(UNAVAILABLE.into())
         );
+    }
+
+    fn follow_fixture(
+        specs: Vec<Spec>,
+        points: &[(&str, u8)],
+    ) -> (DisplayExtension, Arc<FakeMonitors>) {
+        let monitors = Arc::new(FakeMonitors::of(specs));
+        let mut config = Config::default();
+        config.display.schedule = Some(curve::tests::schedule(points));
+        let extension = DisplayExtension::new(monitors.clone(), Arc::new(RwLock::new(config)));
+        (extension, monitors)
+    }
+
+    fn fixed(now: OffsetDateTime) -> Clock<'static> {
+        Clock {
+            now,
+            offset_on: &curve::tests::utc,
+        }
+    }
+
+    fn follow_list(outcome: ActionOutcome) -> crate::protocol::ListView {
+        match outcome {
+            ActionOutcome::Replaced(tree) => match tree.view {
+                crate::protocol::View::List(list) => list,
+                _ => panic!("not a list"),
+            },
+            other => panic!("not replaced: {other:?}"),
+        }
+    }
+
+    fn tags(list: &crate::protocol::ListView) -> Vec<String> {
+        list.items
+            .iter()
+            .flat_map(|item| &item.accessories)
+            .filter_map(|accessory| match accessory {
+                crate::protocol::Accessory::Tag { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    const NOON: OffsetDateTime = time::macros::datetime!(2026-12-02 12:00 UTC);
+
+    #[test]
+    fn follow_schedule_now_ends_a_pause_early() {
+        let (answer, level) = at(70);
+        let (extension, _) = follow_fixture(
+            vec![answer.into()],
+            &[("10:00", 80), ("16:00", 80), ("18:00", 30)],
+        );
+        *lock(&extension.presses.manual) = Some(NOON);
+        let list = follow_list(
+            extension.follow_now(&fixed(time::macros::datetime!(2026-12-02 12:05 UTC))),
+        );
+        assert_eq!(*level.lock().unwrap(), 80);
+        assert_eq!(*lock(&extension.presses.manual), None);
+        assert_eq!(tags(&list), ["On schedule"]);
+        assert_eq!(schedule_subtitle(&list), "Following the curve");
+    }
+
+    #[test]
+    fn follow_schedule_now_fixes_a_monitor_changed_with_its_buttons() {
+        let (answer, level) = at(30);
+        let (extension, _) = follow_fixture(vec![answer.into()], &[("noon", 62)]);
+        let list = follow_list(extension.follow_now(&fixed(NOON)));
+        assert_eq!(*level.lock().unwrap(), 62);
+        assert_eq!(tags(&list), ["On schedule"]);
+    }
+
+    #[test]
+    fn follow_schedule_now_with_no_monitor_answering_still_ends_the_pause() {
+        let (extension, _) = follow_fixture(vec![Answer::Silent.into()], &[("noon", 62)]);
+        *lock(&extension.presses.manual) = Some(NOON);
+        assert_eq!(
+            extension.follow_now(&fixed(NOON)),
+            ActionOutcome::Failed(NO_MONITOR.into())
+        );
+        assert_eq!(*lock(&extension.presses.manual), None);
+    }
+
+    #[test]
+    fn follow_schedule_now_with_every_monitor_refusing() {
+        let (extension, _) = follow_fixture(vec![Answer::Refuses(30).into()], &[("noon", 62)]);
+        assert_eq!(
+            extension.follow_now(&fixed(NOON)),
+            ActionOutcome::Failed(REFUSED.into())
+        );
+    }
+
+    #[test]
+    fn follow_schedule_now_without_a_schedule_is_unavailable() {
+        let (answer, level) = at(30);
+        let extension =
+            DisplayExtension::new(Arc::new(FakeMonitors::new(vec![answer])), Arc::default());
+        assert_eq!(
+            extension.perform_action("schedule", status::ACTION_FOLLOW, &FormValues::new()),
+            ActionOutcome::Failed(UNAVAILABLE.into())
+        );
+        assert_eq!(*level.lock().unwrap(), 30);
+    }
+
+    #[test]
+    fn the_curve_moves_on_after_follow_schedule_now() {
+        let (answer, level) = at(30);
+        let (extension, monitors) =
+            follow_fixture(vec![answer.into()], &[("08:00", 40), ("10:00", 80)]);
+        follow_list(extension.follow_now(&fixed(time::macros::datetime!(2026-12-02 09:00 UTC))));
+        assert_eq!(*level.lock().unwrap(), 60);
+        let schedule = schedule_of(&extension.config);
+        schedule::tick(
+            &mut schedule::State::default(),
+            &extension.presses,
+            schedule.as_ref(),
+            &fixed(time::macros::datetime!(2026-12-02 09:30 UTC)),
+            monitors.as_ref(),
+            &mut |_| {},
+        );
+        assert_eq!(*level.lock().unwrap(), 70);
     }
 
     #[test]

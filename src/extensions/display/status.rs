@@ -19,6 +19,7 @@ const SCHEDULE_ITEM: &str = "schedule";
 const MONITOR_ITEM: &str = "monitor/";
 const NO_MONITORS_ITEM: &str = "no-monitors";
 pub const ACTION_COPY_NAME: &str = "copy-name";
+pub const ACTION_FOLLOW: &str = "follow-schedule";
 
 pub struct Reading {
     pub name: String,
@@ -69,6 +70,17 @@ fn state(
         }
         _ => State::Following(level),
     }
+}
+
+/// The curve's level now, which "Follow schedule now" applies.
+pub fn level_now(schedule: Option<&ScheduleTable>, clock: &Clock<'_>) -> Option<u8> {
+    state(schedule, None, clock).level()
+}
+
+fn follow(state: &State) -> Option<Action> {
+    state
+        .level()
+        .map(|_| action(ACTION_FOLLOW, "Follow schedule now"))
 }
 
 /// `readings: None` is the list shown while the monitors are still read.
@@ -199,7 +211,9 @@ fn monitor_row(
             metadata,
             ..ItemDetail::default()
         }),
-        actions: vec![action(ACTION_COPY_NAME, "Copy monitor name")],
+        actions: std::iter::once(action(ACTION_COPY_NAME, "Copy monitor name"))
+            .chain(follow(state))
+            .collect(),
         ..ListItem::default()
     }
 }
@@ -232,6 +246,7 @@ fn schedule_row(schedule: Option<&ScheduleTable>, state: &State, clock: &Clock<'
         title: "Schedule".into(),
         subtitle: Some(subtitle),
         icon: Some(icon("calendar-clock")),
+        actions: follow(state).into_iter().collect(),
         section: Some(SCHEDULE.into()),
         accessories,
         detail: Some(detail),
@@ -615,6 +630,42 @@ mod tests {
             assert_eq!(actions[0].id, ACTION_COPY_NAME);
             assert_eq!(actions[0].title, "Copy monitor name");
             assert_eq!(monitor_name(&row(&list, title).id), Some(title));
+        }
+    }
+
+    #[test]
+    fn follow_schedule_now_is_offered_while_the_curve_has_a_level() {
+        let curve = schedule(&[("noon", 62)]);
+        let list = list(view(
+            Some(&curve),
+            Some(NOON),
+            &clock(NOON),
+            Some(&[reading("A", 50)]),
+        ));
+        let ids = |title| -> Vec<String> {
+            row(&list, title)
+                .actions
+                .iter()
+                .map(|action| action.id.clone())
+                .collect()
+        };
+        assert_eq!(ids("Schedule"), [ACTION_FOLLOW]);
+        assert_eq!(ids("A"), [ACTION_COPY_NAME, ACTION_FOLLOW]);
+        assert_eq!(
+            row(&list, "Schedule").actions[0].title,
+            "Follow schedule now"
+        );
+    }
+
+    #[test]
+    fn follow_schedule_now_is_not_offered_without_a_level() {
+        let polar = schedule_at((69.65, 18.96), &[("sunrise", 80), ("sunset", 30)]);
+        let dark = datetime!(2026-12-15 10:00 UTC);
+        for (schedule, now) in [(None, NOON), (Some(&polar), dark)] {
+            let list = list(view(schedule, None, &clock(now), Some(&[reading("A", 50)])));
+            assert!(row(&list, "Schedule").actions.is_empty());
+            assert_eq!(row(&list, "A").actions.len(), 1);
+            assert_eq!(level_now(schedule, &clock(now)), None);
         }
     }
 
