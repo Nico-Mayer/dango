@@ -2,6 +2,26 @@
 
 All notable changes to Dango. Generated from commit history at release time.
 
+## [6.15.0] - 2026-12-05
+
+### Features
+
+- **icons:** Add calendar-clock
+- **display:** Add Display Status view
+- **display:** Copy a monitor name from the status
+- **display:** Follow the schedule now from the status
+
+### Fixes
+
+- **display:** Retry a monitor a follow-now missed
+
+### Refactoring
+
+- **display:** Fold status helpers into place
+
+### Maintenance
+
+- **display:** Render the status view in the UI
 ## [6.14.0] - 2026-12-02
 
 ### Features
