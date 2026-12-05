@@ -265,6 +265,7 @@ fn named(name: &str) -> Option<&'static IconData> {
         "arrow-left" => lu::LuArrowLeft,
         "arrow-right" => lu::LuArrowRight,
         "calculator" => lu::LuCalculator,
+        "calendar-clock" => lu::LuCalendarClock,
         "check" => lu::LuCheck,
         "circle-dot" => lu::LuCircleDot,
         "circle-alert" => lu::LuCircleAlert,
@@ -309,11 +310,12 @@ fn named(name: &str) -> Option<&'static IconData> {
 mod tests {
     use super::*;
 
-    const REGISTRY: [&str; 39] = [
+    const REGISTRY: [&str; 40] = [
         "app-window",
         "arrow-left",
         "arrow-right",
         "calculator",
+        "calendar-clock",
         "check",
         "circle-dot",
         "circle-alert",
