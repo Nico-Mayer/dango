@@ -358,6 +358,36 @@ impl Command for DisplayStatus {
     }
 }
 
+/// A status view for UI tests outside this module, on UTC.
+#[cfg(test)]
+pub(crate) fn status_view(
+    points: &[(&str, u8)],
+    manual: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+    monitors: &[(&str, u16)],
+) -> crate::protocol::ViewTree {
+    let readings: Vec<Reading> = monitors
+        .iter()
+        .map(|(name, value)| {
+            let level = Level {
+                value: *value,
+                maximum: 100,
+            };
+            Reading::new((*name).into(), Some(level))
+        })
+        .collect();
+    let clock = Clock {
+        now,
+        offset_on: &curve::tests::utc,
+    };
+    status::view(
+        Some(&curve::tests::schedule(points)),
+        manual,
+        &clock,
+        Some(&readings),
+    )
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

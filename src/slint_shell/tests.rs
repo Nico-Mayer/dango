@@ -1419,6 +1419,38 @@ mod list_view {
     }
 }
 
+mod display_status {
+    use super::*;
+    use time::macros::datetime;
+
+    #[test]
+    fn the_status_shows_monitors_tags_and_the_schedule_detail() {
+        let h = Harness::root(results(1));
+        h.view(crate::extensions::display::status_view(
+            &[("10:00", 50), ("16:00", 50), ("18:00", 30)],
+            Some(datetime!(2026-12-02 11:00 UTC)),
+            datetime!(2026-12-02 12:00 UTC),
+            &[("DELL U4025QW", 60), ("DELL U2717D", 50)],
+        ));
+        h.row("DELL U4025QW");
+        h.row("DELL U2717D");
+        assert!(h.find("Scheduled 50%").is_some());
+        assert!(h.find("On schedule").is_some());
+        assert!(h.find("Paused until 16:00").is_some());
+        assert!(
+            h.find("Location").is_none(),
+            "the first monitor is selected"
+        );
+
+        h.arrow_down();
+        h.arrow_down();
+        assert_eq!(h.row("Schedule").accessible_item_selected(), Some(true));
+        for label in ["Location", "Sunrise", "Sunset", "16:00", "50% now"] {
+            assert!(h.find(label).is_some(), "{label} is drawn");
+        }
+    }
+}
+
 mod detail {
     use super::super::generated::DetailData;
     use super::*;
