@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use time::OffsetDateTime;
 
 use crate::config::{BrightnessTarget, Config, ScheduleTable};
-use crate::extension::{CommandDecl, Extension, InvocationMode, Manifest, Service, NAMED_ICON};
+use crate::extension::{
+    ActionOutcome, CommandDecl, Extension, FormValues, InvocationMode, Manifest, Service,
+    NAMED_ICON,
+};
 use crate::invocation::{Command, InvocationContext, Outcome};
 use crate::platform::{BrightnessMonitors, Level, Monitor};
 use schedule::Clock;
@@ -23,6 +26,7 @@ pub const COMMAND_STATUS: &str = "display-status";
 
 pub const NO_MONITOR: &str = "Turn on DDC/CI in your monitor's menu to change brightness";
 pub const REFUSED: &str = "Couldn't change monitor brightness";
+const UNAVAILABLE: &str = "That action isn't available";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -131,6 +135,18 @@ impl Extension for DisplayExtension {
             presses: self.presses.clone(),
             direction,
         }))
+    }
+
+    fn perform_action(
+        &self,
+        item_id: &str,
+        action_id: &str,
+        _values: &FormValues,
+    ) -> ActionOutcome {
+        match (action_id, status::monitor_name(item_id)) {
+            (status::ACTION_COPY_NAME, Some(name)) => ActionOutcome::CopyToClipboard(name.into()),
+            _ => ActionOutcome::Failed(UNAVAILABLE.into()),
+        }
     }
 }
 
@@ -967,6 +983,29 @@ mod tests {
             .iter()
             .filter(|command| command.id != COMMAND_STATUS)
             .all(|command| command.repeats));
+    }
+
+    #[test]
+    fn copy_monitor_name_copies_the_name() {
+        let extension = extension();
+        let act =
+            |item: &str, action: &str| extension.perform_action(item, action, &FormValues::new());
+        assert_eq!(
+            act("monitor/1/DELL U2717D", status::ACTION_COPY_NAME),
+            ActionOutcome::CopyToClipboard("DELL U2717D".into())
+        );
+        assert_eq!(
+            act("monitor/0/LG 27/4K", status::ACTION_COPY_NAME),
+            ActionOutcome::CopyToClipboard("LG 27/4K".into())
+        );
+        assert_eq!(
+            act("monitor/0/A", "nope"),
+            ActionOutcome::Failed(UNAVAILABLE.into())
+        );
+        assert_eq!(
+            act("schedule", status::ACTION_COPY_NAME),
+            ActionOutcome::Failed(UNAVAILABLE.into())
+        );
     }
 
     #[test]

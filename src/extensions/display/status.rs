@@ -10,7 +10,7 @@ use crate::config::{Anchor, ScheduleTable};
 use crate::extension::NAMED_ICON;
 use crate::platform::Level;
 use crate::protocol::{
-    Accessory, ItemDetail, ListItem, ListView, Metadata, Section, TagRole, View, ViewTree,
+    Accessory, Action, ItemDetail, ListItem, ListView, Metadata, Section, TagRole, View, ViewTree,
 };
 
 const MONITORS: &str = "monitors";
@@ -18,6 +18,7 @@ const SCHEDULE: &str = "schedule";
 const SCHEDULE_ITEM: &str = "schedule";
 const MONITOR_ITEM: &str = "monitor/";
 const NO_MONITORS_ITEM: &str = "no-monitors";
+pub const ACTION_COPY_NAME: &str = "copy-name";
 
 pub struct Reading {
     pub name: String,
@@ -143,6 +144,20 @@ fn monitor_id(index: usize, name: &str) -> String {
     format!("{MONITOR_ITEM}{index}/{name}")
 }
 
+/// The name in an id from `monitor_id`.
+pub fn monitor_name(item_id: &str) -> Option<&str> {
+    let (_, name) = item_id.strip_prefix(MONITOR_ITEM)?.split_once('/')?;
+    Some(name)
+}
+
+fn action(id: &str, title: &str) -> Action {
+    Action {
+        id: id.into(),
+        title: title.into(),
+        ..Action::default()
+    }
+}
+
 fn monitor_row(
     index: usize,
     reading: &Reading,
@@ -184,6 +199,7 @@ fn monitor_row(
             metadata,
             ..ItemDetail::default()
         }),
+        actions: vec![action(ACTION_COPY_NAME, "Copy monitor name")],
         ..ListItem::default()
     }
 }
@@ -587,5 +603,24 @@ mod tests {
         let readings = [reading("DELL U2717D", 40), reading("DELL U2717D", 40)];
         let list = list(view(None, None, &clock(NOON), Some(&readings)));
         assert_ne!(list.items[0].id, list.items[1].id);
+        assert_eq!(monitor_name(&list.items[1].id), Some("DELL U2717D"));
+    }
+
+    #[test]
+    fn a_monitor_row_copies_its_name_first() {
+        let readings = [reading("A", 50), Reading::new("Silent".into(), None)];
+        let list = list(view(None, None, &clock(NOON), Some(&readings)));
+        for title in ["A", "Silent"] {
+            let actions = &row(&list, title).actions;
+            assert_eq!(actions[0].id, ACTION_COPY_NAME);
+            assert_eq!(actions[0].title, "Copy monitor name");
+            assert_eq!(monitor_name(&row(&list, title).id), Some(title));
+        }
+    }
+
+    #[test]
+    fn a_name_with_a_slash_survives_the_id() {
+        assert_eq!(monitor_name(&monitor_id(3, "LG 27/4K")), Some("LG 27/4K"));
+        assert_eq!(monitor_name(SCHEDULE_ITEM), None);
     }
 }
