@@ -9,6 +9,7 @@ See `proposal.md` for why and `specs/display-status/spec.md` for behaviour. Buil
 - `src/extensions/display/curve.rs`: `resolve` gives a day's points as `Point { at, percent }`, without the anchor they came from. `window`, `level_at`, `resume_after` are pure.
 - `Monitor` is not `Send`. `Command::invoke` and `Extension::perform_action` both run off the main thread (commands on their own thread in `src/invocation.rs`, actions through `spawn_blocking` in `Core::run_effect`), so both may block on the bus lock and DDC/CI.
 - `scaled` and `local_offset` are private to `schedule.rs`; they become `pub(super)`. The manifest helper `command()` in `display/mod.rs` always declares `NoView` with `repeats: true`; it gains both as parameters.
+- The service's `State.applied` survives a pause: only a pause that ends by itself in `tick` clears it.
 
 ## Goals / Non-Goals
 
@@ -68,7 +69,7 @@ The detail answers "when does today's curve move" from the Why: it lists the ins
 3. Read the monitors again, still under the lock, and build the view with `manual = None`.
 4. Return `ActionOutcome::Replaced(view)` when any monitor took the level. When none did, `Failed(REFUSED)` if any answered and `Failed(NO_MONITOR)` otherwise, the rule `step_all` uses. `Applied` gains an `answered` count for that.
 
-The service then sees no pause. If its `applied` level equals the target it writes nothing, which is right since the action just wrote it; otherwise it writes the same level again, which changes nothing on screen. Its retry state is left alone, so a monitor that keeps failing is still retried as `brightness-schedule` says.
+The service then sees no pause. When every monitor took the level, its `applied` either equals the target, so it writes nothing, or not, so it writes the same level again, which changes nothing on screen. When any monitor missed it, the action sets `Presses.missed`, and the next `tick` clears its `applied` and retry state before deciding, so the missed monitor is retried as `brightness-schedule` says. Without that flag, an `applied` level left from before the pause equals the target and the service never writes again (found in review).
 
 Reading after the write costs one more DDC/CI read per monitor (about 60 ms each) but shows what the monitors really hold, not what the action assumed.
 

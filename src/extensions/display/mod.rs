@@ -4,7 +4,7 @@ mod curve;
 mod schedule;
 mod status;
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use time::OffsetDateTime;
@@ -47,6 +47,9 @@ pub struct Presses {
     /// When a brightness command last changed a monitor. The schedule holds
     /// off from then until its curve next moves on.
     manual: Mutex<Option<OffsetDateTime>>,
+    /// "Follow schedule now" missed a monitor. The service's own record
+    /// may still claim the level is set, so it must write again.
+    missed: AtomicBool,
 }
 
 /// The value a step of `tenths` tenths of the monitor's own range moves to,
@@ -113,6 +116,9 @@ impl DisplayExtension {
             let _bus = lock(&self.presses.bus);
             *lock(&self.presses.manual) = None;
             let applied = schedule::apply_all(self.monitors.external(), level, schedule);
+            if !applied.failed.is_empty() {
+                self.presses.missed.store(true, Ordering::SeqCst);
+            }
             (applied, read_all(self.monitors.external()))
         };
         for (_, line) in &applied.failed {
@@ -1172,6 +1178,45 @@ mod tests {
             ActionOutcome::Failed(UNAVAILABLE.into())
         );
         assert_eq!(*level.lock().unwrap(), 30);
+    }
+
+    #[test]
+    fn a_failed_follow_schedule_now_writes_again_once_the_monitor_answers() {
+        let level = Arc::new(Mutex::new(70));
+        let monitors = Arc::new(FakeMonitors::of(vec![Answer::Level(level.clone()).into()]));
+        let mut config = Config::default();
+        config.display.schedule = Some(curve::tests::schedule(&[
+            ("10:00", 80),
+            ("16:00", 80),
+            ("18:00", 30),
+        ]));
+        let extension = DisplayExtension::new(monitors.clone(), Arc::new(RwLock::new(config)));
+        let schedule = schedule_of(&extension.config);
+        let mut state = schedule::State::default();
+        let mut tick = |now| {
+            schedule::tick(
+                &mut state,
+                &extension.presses,
+                schedule.as_ref(),
+                &fixed(now),
+                monitors.as_ref(),
+                &mut |_| {},
+            )
+        };
+        tick(time::macros::datetime!(2026-12-02 10:00 UTC));
+        assert_eq!(*level.lock().unwrap(), 80);
+
+        *level.lock().unwrap() = 70;
+        *lock(&extension.presses.manual) = Some(NOON);
+        monitors.specs.lock().unwrap()[0].answer = Answer::Silent;
+        assert_eq!(
+            extension.follow_now(&fixed(time::macros::datetime!(2026-12-02 12:05 UTC))),
+            ActionOutcome::Failed(NO_MONITOR.into())
+        );
+
+        monitors.specs.lock().unwrap()[0].answer = Answer::Level(level.clone());
+        tick(time::macros::datetime!(2026-12-02 12:06 UTC));
+        assert_eq!(*level.lock().unwrap(), 80);
     }
 
     #[test]

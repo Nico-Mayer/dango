@@ -129,6 +129,10 @@ pub fn tick(
             state.retry = None;
         }
     }
+    if presses.missed.swap(false, Ordering::SeqCst) {
+        state.applied = None;
+        state.retry = None;
+    }
     let due = match &state.retry {
         Some(retry) if retry.left.is_none() || retry.target == target => now >= retry.at,
         _ => state.applied != Some(target),
