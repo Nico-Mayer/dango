@@ -18,8 +18,8 @@
 ## 4. Wrap-up
 
 - [x] 4.1 UI test in `src/slint_shell/tests.rs` on the Slint testing backend: render a status view with two monitors and a paused schedule, find the rows and tags by accessible label, move the selection to the schedule row, and find its detail metadata. Verify: `cargo test` passes
-- [ ] 4.2 Add any new platform trap or build fact found in groups 1 to 4 to AGENTS.md. Verify: `mise run check` and `cargo test` pass
-- [ ] 4.3 Run the `ponytail-review` skill in a fresh subagent on this change's commits, without the apply context; report findings to the author
+- [x] 4.2 Add any new platform trap or build fact found in groups 1 to 4 to AGENTS.md. Verify: `mise run check` and `cargo test` pass
+- [x] 4.3 Run the `ponytail-review` skill in a fresh subagent on this change's commits, without the apply context; report findings to the author
 
 ## Workflow follow-up
 
