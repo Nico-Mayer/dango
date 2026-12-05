@@ -98,9 +98,7 @@ impl DisplayExtension {
             presses: Arc::default(),
         }
     }
-}
 
-impl DisplayExtension {
     /// Ends a pause and applies the curve's level at once, then shows the
     /// monitors as they are after it.
     fn follow_now(&self, clock: &Clock<'_>) -> ActionOutcome {
@@ -196,6 +194,7 @@ pub(crate) fn manifest() -> Manifest {
                 "Increase Brightness",
                 "sun",
                 InvocationMode::NoView,
+                true,
                 &["brightness", "brighter", "monitor", "display", "screen"],
             ),
             command(
@@ -203,6 +202,7 @@ pub(crate) fn manifest() -> Manifest {
                 "Decrease Brightness",
                 "sun-dim",
                 InvocationMode::NoView,
+                true,
                 &[
                     "brightness",
                     "dim",
@@ -217,6 +217,7 @@ pub(crate) fn manifest() -> Manifest {
                 "Display Status",
                 "monitor",
                 InvocationMode::View,
+                false,
                 &[
                     "brightness",
                     "monitor",
@@ -232,19 +233,19 @@ pub(crate) fn manifest() -> Manifest {
     }
 }
 
-/// A no-view command is a brightness step, which repeats while its hotkey is held.
 fn command(
     id: &str,
     title: &str,
     icon: &str,
     mode: InvocationMode,
+    repeats: bool,
     keywords: &[&str],
 ) -> CommandDecl {
     CommandDecl {
         id: id.into(),
         title: title.into(),
-        repeats: mode == InvocationMode::NoView,
         mode,
+        repeats,
         icon: Some(format!("{NAMED_ICON}{icon}")),
         keywords: keywords.iter().map(|k| (*k).to_string()).collect(),
         alias: None,
@@ -303,12 +304,6 @@ pub struct DisplayStatus {
     presses: Arc<Presses>,
 }
 
-impl DisplayStatus {
-    fn schedule(&self) -> Option<ScheduleTable> {
-        schedule_of(&self.config)
-    }
-}
-
 fn schedule_of(config: &RwLock<Config>) -> Option<ScheduleTable> {
     config
         .read()
@@ -337,7 +332,7 @@ impl Command for DisplayStatus {
     fn invoke(&self, ctx: &InvocationContext) {
         let manual = *lock(&self.presses.manual);
         ctx.push_view(status::view(
-            self.schedule().as_ref(),
+            schedule_of(&self.config).as_ref(),
             manual,
             &clock(),
             None,
@@ -347,7 +342,11 @@ impl Command for DisplayStatus {
         let (readings, schedule, manual) = {
             let _bus = lock(&self.presses.bus);
             let readings = read_all(self.monitors.external());
-            (readings, self.schedule(), *lock(&self.presses.manual))
+            (
+                readings,
+                schedule_of(&self.config),
+                *lock(&self.presses.manual),
+            )
         };
         ctx.push_view(status::view(
             schedule.as_ref(),
