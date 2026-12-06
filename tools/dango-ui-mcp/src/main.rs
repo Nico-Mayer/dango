@@ -9,7 +9,6 @@ mod dango;
 mod keys;
 mod snapshot;
 
-use std::io::Write;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -26,18 +25,13 @@ use tokio::sync::Mutex;
 
 use dango::Checkout;
 
-const URL: &str = "http://127.0.0.1:9315/mcp";
 const LAUNCH: &str = "launch_dango";
 const RESTART: &str = "restart_dango";
 const PRESS: &str = "press";
 const SNAPSHOT: &str = "snapshot";
-/// The socket a second Dango uses to ask the running one to show itself.
-const INSTANCE_SOCKET: &str = "com.nimayer.dango.sock";
 const POLL: Duration = Duration::from_secs(2);
 /// A cold debug build of the whole app takes minutes.
 const LAUNCH_DEADLINE: Duration = Duration::from_secs(600);
-/// A running Dango opens Slint's server on its first show.
-const SHOW_DEADLINE: Duration = Duration::from_secs(10);
 
 type Upstream = RunningService<RoleClient, ()>;
 
@@ -46,6 +40,9 @@ struct Proxy {
     client: OnceLock<Peer<RoleServer>>,
     checkout: Checkout,
     dango: Mutex<Option<Child>>,
+    /// The Slint server port of the build this server started. Nothing else
+    /// is attached: a build listening elsewhere may be another worktree's.
+    port: Mutex<Option<u16>>,
 }
 
 impl Proxy {
@@ -56,7 +53,11 @@ impl Proxy {
             return false;
         }
         *upstream = None;
-        let Ok(service) = ().serve(StreamableHttpClientTransport::from_uri(URL)).await else {
+        let Some(port) = *self.port.lock().await else {
+            return false;
+        };
+        let url = format!("http://127.0.0.1:{port}/mcp");
+        let Ok(service) = ().serve(StreamableHttpClientTransport::from_uri(url)).await else {
             return false;
         };
         *upstream = Some(service);
@@ -79,8 +80,7 @@ impl Proxy {
             .is_some_and(|u| !u.is_transport_closed())
     }
 
-    /// Spots a build that stopped, so its tools go away, and one that
-    /// started some other way, so its tools appear.
+    /// Spots a build that stopped, so its tools go away.
     async fn watch(self: Arc<Self>) {
         loop {
             tokio::time::sleep(POLL).await;
@@ -93,36 +93,31 @@ impl Proxy {
         }
     }
 
-    /// Shows the launcher until Slint's server answers.
-    async fn show_until_connected(&self, deadline: Duration) -> bool {
-        let started = Instant::now();
-        while started.elapsed() < deadline {
-            let _ = tokio::task::spawn_blocking(show).await;
-            if self.connect().await || self.connected().await {
-                return true;
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-        false
+    async fn show(&self) {
+        let checkout = self.checkout.clone();
+        let _ = tokio::task::spawn_blocking(move || checkout.show()).await;
     }
 
     async fn launch(&self) -> CallToolResult {
         if self.connected().await {
             return text("Dango is already running with its MCP server.");
         }
-        if instance_socket().is_ok() {
-            if self.show_until_connected(SHOW_DEADLINE).await {
-                return text("Dango was already running; its tools are available.");
-            }
-            return failure(format!(
-                "Another Dango is running without the MCP server. If it is this \
-                 checkout's debug build, call `{RESTART}`; otherwise quit it first."
-            ));
-        }
+        self.stop().await;
         if let Err(error) = self.checkout.build().await {
             return failure(error);
         }
-        let child = match self.checkout.spawn() {
+        if let Err(error) = self.checkout.reset_sandbox() {
+            return failure(format!(
+                "Couldn't reset the sandbox at {}: {error}",
+                self.checkout.sandbox().display()
+            ));
+        }
+        let port = match dango::free_port() {
+            Ok(port) => port,
+            Err(error) => return failure(format!("Couldn't find a free port: {error}")),
+        };
+        *self.port.lock().await = Some(port);
+        let child = match self.checkout.spawn(port) {
             Ok(child) => child,
             Err(error) => return failure(format!("Couldn't start Dango: {error}")),
         };
@@ -134,15 +129,16 @@ impl Proxy {
             tokio::time::sleep(Duration::from_millis(500)).await;
             if let Ok(Some(status)) = child.try_wait() {
                 return failure(format!(
-                    "Dango stopped ({status}). If another Dango is running, quit it \
-                     first: only one runs at a time.\n\n{}",
+                    "Dango stopped ({status}).\n\n{}",
                     self.checkout.log_tail(20)
                 ));
             }
-            let _ = tokio::task::spawn_blocking(show).await;
+            self.show().await;
             if self.connect().await || self.connected().await {
                 return text(format!(
-                    "Dango's debug build is running and its tools are available. Log: {}",
+                    "Dango's debug build is running in a fresh sandbox at {}, beside any \
+                     installed Dango, and its tools are available. Log: {}",
+                    self.checkout.sandbox().display(),
                     self.checkout.log.display()
                 ));
             }
@@ -153,20 +149,33 @@ impl Proxy {
         ))
     }
 
-    async fn restart(&self) -> CallToolResult {
-        self.upstream.lock().await.take();
+    /// Stops this checkout's debug build, however it was started. Returns
+    /// how many processes it stopped.
+    async fn stop(&self) -> usize {
+        let had_tools = self.upstream.lock().await.take().is_some();
         self.dango.lock().await.take();
+        self.port.lock().await.take();
         let checkout = self.checkout.clone();
         let stopped = tokio::task::spawn_blocking(move || checkout.stop())
             .await
             .unwrap_or(0);
-        dango::wait_until_gone(|| instance_socket().is_ok()).await;
-        self.announce().await;
+        if had_tools {
+            self.announce().await;
+        }
+        stopped
+    }
+
+    async fn restart(&self) -> CallToolResult {
+        self.upstream.lock().await.take();
+        let stopped = self.stop().await;
         let result = self.launch().await;
         if stopped == 0 || result.is_error == Some(true) {
             return result;
         }
-        text("Stopped the old debug build, rebuilt, and started it again. Its tools are available.")
+        text(
+            "Stopped the old debug build, rebuilt, reset the sandbox, and started it again. \
+             Its tools are available.",
+        )
     }
 
     async fn call(&self, name: &'static str, arguments: Value) -> Result<Value, String> {
@@ -339,14 +348,15 @@ fn own_tools() -> Vec<Tool> {
         tool(
             LAUNCH,
             "Build and start this checkout's Dango debug build with the Slint MCP \
-             server, show the launcher once so the server starts, and wait until its UI \
-             tools are available. Fails if another Dango is already running.",
+             server, in a sandbox reset from the fixture (hotkey alt+shift+space, no \
+             hyperkey), beside any installed Dango. Shows the launcher once so the \
+             server starts, and waits until its UI tools are available.",
             json!({"type": "object"}),
         ),
         tool(
             RESTART,
             "Stop this checkout's running debug build (never an installed Dango), \
-             rebuild, and start it again. Use after changing code.",
+             rebuild, reset the sandbox, and start it again. Use after changing code.",
             json!({"type": "object"}),
         ),
         tool(
@@ -406,15 +416,6 @@ fn outcome(result: Result<String, String>) -> CallToolResult {
     }
 }
 
-fn instance_socket() -> std::io::Result<interprocess::local_socket::Stream> {
-    use interprocess::local_socket::{prelude::*, GenericNamespaced, Stream};
-    Stream::connect(INSTANCE_SOCKET.to_ns_name::<GenericNamespaced>()?)
-}
-
-fn show() -> std::io::Result<()> {
-    instance_socket()?.write_all(b"show\n")
-}
-
 /// Windows can't replace a running exe, so while any session runs this proxy,
 /// `cargo run` in the next one fails to rebuild it after a change. Windows
 /// can rename a running exe, though: move ours aside and copy it back. The
@@ -459,6 +460,7 @@ async fn main() {
         client: OnceLock::new(),
         checkout: Checkout::new(),
         dango: Mutex::default(),
+        port: Mutex::default(),
     });
     tokio::spawn(proxy.clone().watch());
     proxy.connect().await;

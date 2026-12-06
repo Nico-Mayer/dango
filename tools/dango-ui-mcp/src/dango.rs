@@ -1,15 +1,16 @@
-//! Builds, starts, and stops this checkout's Dango debug build.
+//! Builds, starts, and stops this checkout's Dango debug build, always in a
+//! sandbox reset from the fixture, so it runs beside an installed Dango.
 
 use std::fs::File;
 use std::io;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tokio::process::{Child, Command};
 
-pub const PORT: &str = "9315";
+const SANDBOX_ENV: &str = "DANGO_SANDBOX";
 
 #[derive(Clone)]
 pub struct Checkout {
@@ -36,13 +37,31 @@ impl Checkout {
             .join(format!("dango{}", std::env::consts::EXE_SUFFIX))
     }
 
+    pub fn sandbox(&self) -> PathBuf {
+        self.root.join("target").join("dango-sandbox")
+    }
+
+    fn fixture(&self) -> PathBuf {
+        self.root.join("tools").join("dango-ui-mcp").join("fixture")
+    }
+
+    /// Starts each run from the fixture's config with no data. The icon and
+    /// favicon caches stay, so a restart doesn't extract every icon again;
+    /// clipboard images go with the database that names them.
+    pub fn reset_sandbox(&self) -> io::Result<()> {
+        reset(&self.fixture(), &self.sandbox())
+    }
+
     fn command(&self, program: impl AsRef<std::ffi::OsStr>, log: &File) -> io::Result<Command> {
         let mut command = Command::new(program);
         command
             .current_dir(&self.root)
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
-            .stderr(log.try_clone()?);
+            .stderr(log.try_clone()?)
+            // Set for this server's own build by the mise task; the app
+            // builds into the checkout's `target/`.
+            .env_remove("CARGO_TARGET_DIR");
         #[cfg(windows)]
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         Ok(command)
@@ -74,11 +93,32 @@ impl Checkout {
         }
     }
 
-    pub fn spawn(&self) -> io::Result<Child> {
+    pub fn spawn(&self, port: u16) -> io::Result<Child> {
         let log = File::options().append(true).create(true).open(&self.log)?;
         let mut command = self.command(self.exe(), &log)?;
-        command.env("SLINT_MCP_PORT", PORT);
+        command
+            .env(SANDBOX_ENV, self.sandbox())
+            .env("SLINT_MCP_PORT", port.to_string());
         command.spawn()
+    }
+
+    /// Starts the exe again in the same sandbox. Dango's single instance
+    /// hands that to the running one, which shows the launcher.
+    pub fn show(&self) -> io::Result<()> {
+        let mut command = std::process::Command::new(self.exe());
+        command
+            .current_dir(&self.root)
+            .env(SANDBOX_ENV, self.sandbox())
+            .env_remove("SLINT_MCP_PORT")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        command.status().map(|_| ())
     }
 
     /// Kills every process running this checkout's debug build, however it
@@ -123,21 +163,45 @@ impl Checkout {
     }
 }
 
+/// A localhost port nothing listens on, for this launch's Slint server, so
+/// builds from several worktrees never answer for each other.
+pub fn free_port() -> io::Result<u16> {
+    Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
+}
+
+fn reset(fixture: &Path, sandbox: &Path) -> io::Result<()> {
+    for stale in [
+        sandbox.join("config"),
+        sandbox.join("data"),
+        sandbox.join("cache").join("clipboard"),
+    ] {
+        match std::fs::remove_dir_all(&stale) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    copy_dir(&fixture.join("config"), &sandbox.join("config"))
+}
+
+fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 fn find_root(start: &Path) -> Option<PathBuf> {
     start
         .ancestors()
         .find(|dir| dir.join("tools/dango-ui-mcp/Cargo.toml").is_file())
         .map(Path::to_path_buf)
-}
-
-/// The single instance socket answers until a killed Dango is fully gone.
-pub async fn wait_until_gone(running: impl Fn() -> bool) {
-    for _ in 0..20 {
-        if !running() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
 }
 
 #[cfg(test)]
@@ -157,6 +221,53 @@ mod tests {
         assert_eq!(find_root(&checkout).as_deref(), Some(checkout.as_path()));
 
         std::fs::remove_dir_all(&checkout).unwrap();
+    }
+
+    #[test]
+    fn a_reset_keeps_icons_and_drops_data() {
+        let base = std::env::temp_dir().join(format!("dango-ui-reset-{}", std::process::id()));
+        let fixture = base.join("fixture");
+        let sandbox = base.join("sandbox");
+        std::fs::create_dir_all(fixture.join("config")).unwrap();
+        std::fs::write(fixture.join("config/config.toml"), "fixture").unwrap();
+        for dir in ["config", "data", "cache/clipboard", "cache/icons"] {
+            std::fs::create_dir_all(sandbox.join(dir)).unwrap();
+        }
+        std::fs::write(sandbox.join("config/config.toml"), "edited").unwrap();
+        std::fs::write(sandbox.join("config/snippets.toml"), "left over").unwrap();
+        std::fs::write(sandbox.join("data/dango.sqlite"), "").unwrap();
+        std::fs::write(sandbox.join("cache/clipboard/a.png"), "").unwrap();
+        std::fs::write(sandbox.join("cache/icons/a.png"), "").unwrap();
+
+        reset(&fixture, &sandbox).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(sandbox.join("config/config.toml")).unwrap(),
+            "fixture"
+        );
+        assert!(!sandbox.join("config/snippets.toml").exists());
+        assert!(!sandbox.join("data").exists());
+        assert!(!sandbox.join("cache/clipboard").exists());
+        assert!(sandbox.join("cache/icons/a.png").exists());
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_reset_works_on_a_fresh_folder() {
+        let base = std::env::temp_dir().join(format!("dango-ui-fresh-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("fixture/config")).unwrap();
+        std::fs::write(base.join("fixture/config/config.toml"), "fixture").unwrap();
+
+        reset(&base.join("fixture"), &base.join("sandbox")).unwrap();
+
+        assert!(base.join("sandbox/config/config.toml").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn free_ports_are_real_ports() {
+        assert_ne!(free_port().unwrap(), 0);
     }
 
     #[test]
