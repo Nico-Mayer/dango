@@ -19,7 +19,11 @@ run = "cargo run --features slint/mcp"
 
 [tasks.agents]
 description = "Apply the agent setup in .skillshare: skills, MCP servers, plugins"
-run = ["skillshare sync -p --all", "skillshare sync plugins -p --no-tui"]
+run = [
+  "skillshare install -p",
+  "skillshare sync -p --all",
+  "skillshare sync plugins -p --no-tui",
+]
 
 [tasks.package]
 description = "Build the installer for this platform"
@@ -49,13 +53,6 @@ run = [
   "mise skills sync --dir .claude/skills",
 ]
 
-[tasks."skills:skillshare"]
-description = "Sync skillshare skills"
-run = [
-  "skillshare install -p",
-  "skillshare sync -p",
-]
-
 [tasks."skills:openspec"]
 description = "Sync openspec skills"
 hide = true
@@ -65,11 +62,11 @@ run = [
 ]
 
 [tasks."skills:sync"]
-description = "Sync all skills"
+description = "Sync all skills, MCP servers and plugins"
 # Sequential: subtasks write to the same skill dirs
 run = [
   { task = "skills:mise" },
-  { task = "skills:skillshare" },
+  { task = "agents" },
   { task = "skills:openspec" },
 ]
 
