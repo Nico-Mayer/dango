@@ -3,8 +3,8 @@
 ## Purpose
 
 Lets a second Dango run beside the user's own for testing, with its own files
-and identity, so automated checks never read or change the user's config,
-data, or login entry.
+and identity, so automated checks never read or change the user's config or
+data. Login entry and updates are covered in `autostart` and `app-updates`.
 
 ## ADDED Requirements
 
@@ -60,21 +60,6 @@ sandbox's launcher.
   `$DANGO_SANDBOX`
 - **THEN** a normal instance starts
 - **AND** the sandboxed instance's launcher does not show
-
-### Requirement: A sandboxed instance leaves system-wide settings alone
-
-A sandboxed instance SHALL NOT create, change, or remove the login entry, and
-SHALL NOT download or install updates, whatever its config says.
-
-#### Scenario: Autostart in a sandbox config is ignored
-
-- **WHEN** a sandboxed Dango starts with `autostart = true` in its config
-- **THEN** the login entry is unchanged
-
-#### Scenario: No update is installed
-
-- **WHEN** a newer release exists and a sandboxed Dango runs
-- **THEN** the sandboxed instance downloads and installs nothing
 
 ### Requirement: A sandboxed instance is named in the tray
 

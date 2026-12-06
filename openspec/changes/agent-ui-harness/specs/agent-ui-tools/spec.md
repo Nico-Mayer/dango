@@ -47,8 +47,8 @@ another checkout or an installed Dango.
 ### Requirement: Dango starts in a fresh sandbox
 
 The server SHALL start the debug build as a sandboxed instance (see
-`sandbox-instance`) whose folder is reset from the repository's fixture
-before every start. The fixture's global hotkey SHALL NOT match the default
+`sandbox-instance`) whose config and data are reset from the repository's
+fixture before every start. The fixture's global hotkey SHALL NOT match the default
 one, and the fixture SHALL turn the hyperkey off.
 
 #### Scenario: Starts while the installed Dango runs
@@ -65,14 +65,21 @@ one, and the fixture SHALL turn the hyperkey off.
 ### Requirement: Keys can be pressed through the operating system
 
 The server SHALL press keys, chords, and typed text through the operating
-system's input, reaching whichever window is in front, and SHALL report the
-foreground window after the keys.
+system's input, reaching whichever window is in front. A key SHALL be holdable
+across steps and calls. The server SHALL report the foreground window after
+the keys.
 
 #### Scenario: Global hotkey shows the launcher
 
 - **WHEN** an agent presses the fixture's global hotkey through the OS
 - **THEN** the sandboxed launcher shows
 - **AND** the result names the launcher as the foreground window
+
+#### Scenario: A held key stays down
+
+- **WHEN** an agent holds a key down in one call and releases it in a later
+  call
+- **THEN** the foreground window sees the key held between the two calls
 
 #### Scenario: Missing permission on macOS
 
@@ -88,18 +95,20 @@ foreground window after the keys.
 
 ### Requirement: The screen can be captured
 
-The server SHALL capture either every display or the Dango window and return
-the image in the tool result.
+The server SHALL capture every display and return the image in the tool
+result. Pixels of the Dango window alone come from Slint's own screenshot
+tool.
 
 #### Scenario: Capture every display
 
 - **WHEN** an agent captures the screen
 - **THEN** the result holds one image covering every display
 
-#### Scenario: Capture the launcher window
+#### Scenario: Capture on Windows
 
-- **WHEN** an agent captures the Dango window while the launcher shows
-- **THEN** the result holds an image of the launcher window only
+- **WHEN** an agent captures the screen on Windows with scaled displays
+- **THEN** the image shows every display in full, none cropped by display
+  scaling
 
 #### Scenario: Missing permission on macOS
 

@@ -4,14 +4,14 @@
 
 See proposal.md - Why. Current state:
 
-- `.mcp.json` starts the proxy with `cargo run --manifest-path tools/dango-ui-mcp/Cargo.toml`. Its target folder is per worktree, so each new herdr worktree compiles it cold (logs: 23-29 s, client limit 30 s).
+- `.skillshare/config.yaml` declares the `dango-ui` server, and `mise run agents` writes it to `.mcp.json`. It starts the proxy with `cargo run --manifest-path tools/dango-ui-mcp/Cargo.toml`. Its target folder is per worktree, so each new herdr worktree compiles it cold (logs: 23-29 s, client limit 30 s).
 - The proxy finds the checkout from `CARGO_MANIFEST_DIR`, fixed at compile time.
 - It starts `target/debug/dango` with `SLINT_MCP_PORT=9315`, and also attaches to any build listening on 9315.
 - Config dir: `config::config_dir()`, honouring `DANGO_CONFIG_DIR`.
 - Data and cache: `startup::data_dir()` and `startup::cache_dir()`, both under `IDENTIFIER`.
 - Instance lock and socket name: `IDENTIFIER`.
 - `dango.log` sits in the config dir, so it moves with it.
-- Debug builds already skip autostart (`autostart.rs`) and updates (`startup.rs`). The sandbox rule matters for release builds tested by hand.
+- Debug builds already skip autostart (`autostart.rs`) and updates (`startup.rs`, `extensions/updates/mod.rs`). The sandbox rule matters for release builds tested by hand.
 
 Manifest and view protocol are not touched.
 
@@ -29,7 +29,9 @@ Manifest and view protocol are not touched.
 
 ### 1. Proxy starts through a hidden mise task with a shared target folder
 
-`.mcp.json` runs `mise run --quiet mcp:serve`. The task sets `CARGO_TARGET_DIR` to `<git common dir>/../target/dango-ui-mcp`, which is the main checkout's `target/`, and runs `cargo run --quiet --manifest-path tools/dango-ui-mcp/Cargo.toml`. `mise run agents`, which runs after clone and in mise's postinstall, builds the proxy once, so the first session never compiles.
+The `dango-ui` entry in `.skillshare/config.yaml`, changed through `skillshare mcp -p`, runs `mise run --quiet mcp:serve`. `mise run agents` then writes it to `.mcp.json`, which is never edited by hand. The task sets `CARGO_TARGET_DIR` to `<git common dir>/../target/dango-ui-mcp`, which is the main checkout's `target/`, and runs `cargo run --quiet --manifest-path tools/dango-ui-mcp/Cargo.toml`. `mise run agents`, which runs after clone and in mise's postinstall, also builds the proxy once.
+
+All dependencies are then built and shared. A new worktree compiles only the proxy crate itself, because cargo's fingerprint for a path package includes its path. That is the small part of the 23-29 s. Task 2.2 measures it.
 
 Rejected:
 - **Status quo with per-worktree targets.** That is the timeout.
@@ -38,22 +40,25 @@ Rejected:
 - **Raising `MCP_TIMEOUT`.** Hides the cost, and it is a user-level setting outside the repo.
 - **mise daemons.** They supervise long-running processes, but the slow part is the compile.
 
-Worktrees with different proxy sources rebuild over each other in the shared folder. The existing rename-aside trick in `release_own_exe` keeps the running exe replaceable. Mise must write nothing to stdout ahead of the protocol: its warnings go to stderr, and the task sets `quiet`. Task 2.2 verifies this.
+All worktrees write the same `dango-ui-mcp.exe` (MSVC names it without a hash), so they rebuild over each other. The existing rename-aside trick in `release_own_exe` keeps the running exe replaceable. Mise must write nothing to stdout ahead of the protocol: its warnings go to stderr, and the task sets `quiet`. Task 2.2 verifies this.
 
 ### 2. Checkout found at start-up
 
 The proxy walks up from its working directory to the first folder holding `tools/dango-ui-mcp/Cargo.toml`. Claude Code and the mise task both start it in the worktree root. One shared binary therefore serves every worktree.
 
-Rejected: `git rev-parse --show-toplevel`. It adds a process and a dependency on `git` being on PATH for nothing.
+Rejected: the task passing the root as an argument. It works too, but the walk-up keeps the proxy working when started by plain `cargo run`, the fallback in Risks.
 
 ### 3. `DANGO_SANDBOX=<dir>` relocates everything
 
 - Config: `<dir>/config`. Data: `<dir>/data`. Cache: `<dir>/cache`.
 - A single `sandbox()` lookup, read once, feeds `config_dir`, `data_dir`, `cache_dir`, the instance name, autostart and updates.
 - Path functions take the sandbox as an argument so tests need no env vars.
-- Instance name: `com.nimayer.dango.sandbox-<hex>`, where `<hex>` is a stable hash of the canonical sandbox path. The hash function comes from a crate already in the dependency tree, picked at apply. It must stay stable across builds, so not `std`'s `DefaultHasher`.
+- Instance name: `com.nimayer.dango.sandbox-<hex>`, where `<hex>` is `std`'s `DefaultHasher::new()` over the canonical sandbox path. Its keys are fixed, and a first and second launch run the same exe, so stability across builds is not needed. No new crate.
 - On macOS the lock file already moves with the data dir, and the socket name uses the same suffix.
-- Tray hint: `Dango sandbox` (spec `sandbox-instance`). Checked with the ux-writing skill: a plain noun phrase, no verb needed, matching the current hint `Dango`.
+- New text, checked against `interface-copy` (sentence case, plain, says what is happening):
+  - Tray hint: `Dango sandbox`. A noun phrase matching the current hint `Dango`.
+  - "Check for Updates" in a sandbox: `Updates are off in a sandbox.` Mirrors `Updates are off in development builds.`
+  - `dango.log` line: `autostart: ignored in a sandbox`. Mirrors `autostart: ignored in a development build`.
 
 Rejected:
 - **Extending `DANGO_CONFIG_DIR` to move data and cache too.** It changes a user-facing override that five specs and the dotfiles use case rely on.
@@ -67,7 +72,7 @@ Rejected:
 - `hyperkey` off;
 - no command hotkeys.
 
-Before each launch and restart, the proxy deletes `<worktree>/target/dango-sandbox`, copies the fixture into it, and starts the build with `DANGO_SANDBOX` pointing there. Data and cache start empty.
+Before each launch and restart, the proxy replaces `config/` from the fixture, deletes `data/` and `cache/clipboard/`, and starts the build with `DANGO_SANDBOX` set to `<worktree>/target/dango-sandbox`. Clipboard images go with the database that names them. The rest of `cache/` (app icons, favicons, thumbnails) stays, so a restart doesn't re-extract every icon.
 
 Rejected: keeping the sandbox between restarts. Leftover state from an earlier test makes results depend on history.
 
@@ -84,13 +89,15 @@ Rejected: a fixed port per worktree, derived from the path. Collisions are possi
 | Job | Crate | Why |
 |---|---|---|
 | Keys, chords, text | `enigo` 0.6 | Already used by Dango. Windows SendInput, macOS CGEvent. Reports `NoPermission` without Accessibility. |
-| Screen and window capture | `xcap` 0.9 | Monitors and windows on both platforms. Returns `image::RgbaImage`. Updated 2026-11. |
-| Foreground window | `active-win-pos-rs` 0.11 | Title, process path, pid on both platforms. 65k recent downloads vs 7.6k for `x-win`. |
+| Display capture and foreground window | `xcap` 0.9 | `Monitor::capture_image` for displays. `Window::all` with `is_focused`, `title`, `app_name`, `pid` for the foreground window (checked in the 0.9.11 source). Both platforms. Updated 2026-11. |
 | Clipboard text and image | `arboard` 3.7 | Text and image read/write on both. Most used. The proxy needs no file lists, the job `clipboard-rs` does in Dango. |
 
-- `os_keys` uses the same step grammar as `press` (one parser in `keys.rs`), plus `wait:<ms>`. Chords hold the modifier briefly after the key (Notepad trap in AGENTS.md).
+Rejected: `active-win-pos-rs` and `x-win` for the foreground window. `xcap` already covers it, so a fourth crate buys nothing.
+
+- `keys.rs` splits into a parser that turns steps into neutral key events and two mappers: one to Slint key characters for `press`, one to `enigo` keys for `os_keys`. Today `keys::parse` returns Slint characters directly.
+- `os_keys` takes the `press` grammar plus `wait:<ms>`, `down:<key>` and `up:<key>`, the steps `send-keys.ps1` had. A key held with `down:` stays down across calls until `up:`. Chords hold the modifier briefly after the key (Notepad trap in AGENTS.md).
 - `os_keys` returns the foreground window. The sandbox is identified by the pid of the child process the proxy started.
-- `screen` encodes PNG and scales down to a `max_width` (default 1600 px) so a multi-monitor capture stays small in context. `target: "screen" | "dango"`. For `dango`, it picks the window whose pid is the sandbox's.
+- `screen` captures every display, stitched into one PNG, scaled down to a `max_width` (default 1600 px) so it stays small in context. Pixels of the Dango window come from Slint's `take_screenshot`, which needs no Screen Recording on macOS. The tool description points there.
 - macOS permission failures map to messages naming Accessibility or Screen Recording.
 
 Rejected:
@@ -108,10 +115,12 @@ Rejected:
 ## Risks / Trade-offs
 
 - **Two worktrees' sandboxes share one fixture hotkey, and only the first registers it.** Dango already reports the clash. `os_keys` with the hotkey then reaches the first one, and its result names the foreground pid, so the agent can tell.
-- **Mise output corrupts the stdio stream.** Mitigation: `quiet` task and a check in task 2.2. Fallback: `.mcp.json` calls `cargo` directly with the target folder set by a small wrapper.
-- **Screen capture puts private screen content in the agent's context.** Mitigation: `target: "dango"` is the default, and full-screen capture happens only when asked.
+- **Mise output corrupts the stdio stream.** Mitigation: `quiet` task and a check in task 2.2. Fallback: the skillshare entry calls `cargo` directly with `--target-dir` set by a small wrapper.
+- **Screen capture puts private screen content in the agent's context.** Mitigation: `screen` runs only when called, and its description sends window checks to `take_screenshot`.
+- **One worktree runs another worktree's proxy build.** Both write the same exe, and cargo may still see the first worktree's build as fresh by mtime. Low impact: the checkout is found at start-up, so only proxy code differences matter, and those are rare. Task 2.2 checks two worktrees with different proxy source.
+- **A show run outlives a dead first instance.** If the sandbox exits, the next show run becomes a full instance the proxy doesn't track. Low impact: `stop` kills by exe path.
 - **`os_keys` presses into whatever is in front, which could be the author's editor.** Mitigation: the result always names the foreground window. The tool description tells agents to check it first, as AGENTS.md already does for `keys`.
-- **The stable hash crate changes its output.** Two builds then disagree on the sandbox identity, and a second launch starts a second process instead of showing the first. Low impact: the proxy kills its own builds by exe path before every start anyway.
+- **`DefaultHasher` output changes with a Rust update.** Two builds then disagree on the sandbox identity, and a second launch starts a second process instead of showing the first. Low impact: the proxy kills its own builds by exe path before every start anyway.
 
 ## Migration Plan
 

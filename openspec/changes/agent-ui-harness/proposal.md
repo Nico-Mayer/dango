@@ -11,7 +11,7 @@ Agents can't drive Dango reliably, so they can't test and check their own UI wor
 ## What Changes
 
 - **Proxy start-up.**
-  - The proxy builds once into a target folder that all worktrees of the checkout share, so a new worktree connects without compiling.
+  - The proxy builds into a target folder that all worktrees of the checkout share. A new worktree reuses the built dependencies, compiles only the proxy crate, and connects in time.
   - It finds the checkout it drives at start-up, not at compile time.
 - **Sandboxed instance.**
   - New `DANGO_SANDBOX=<dir>` environment variable. It moves config, data and cache under that folder and gives the instance its own single-instance identity.
@@ -21,8 +21,8 @@ Agents can't drive Dango reliably, so they can't test and check their own UI wor
   - The proxy starts its debug build in a sandbox under `target/`, seeded from a fixture config in the repo.
   - The fixture's hotkey doesn't clash with the installed Dango, and its hyperkey is off.
 - **OS tools in the proxy.**
-  - Press keys and chords through the OS: global hotkey, other apps.
-  - Capture the screen or a window and return the image.
+  - Press, hold and release keys and chords through the OS: global hotkey, other apps.
+  - Capture every display and return the image. The Dango window alone stays with Slint's `take_screenshot`.
   - Report the foreground window.
   - Read and write the clipboard.
 - **Fewer round trips.**
@@ -56,11 +56,14 @@ Windows and macOS. Work and checks happen on Windows first. macOS hand checks fo
 
 - `launcher-shell`: single instance applies per sandbox. A sandboxed instance neither blocks nor signals a normal one.
 - `local-store`: the database lives in the sandbox when one is set.
+- `autostart`: a sandboxed instance never touches the login entry, as a development build doesn't.
+- `app-updates`: a sandboxed instance never checks for updates and says so when asked.
 - `configuration`: the config directory lives in the sandbox when one is set, and `DANGO_SANDBOX` takes precedence over `DANGO_CONFIG_DIR`.
 
 ## Impact
 
-- **Code:** `tools/dango-ui-mcp/` (start-up, new tools), `.mcp.json`, `src/app/startup.rs` (`cache_dir`, `data_dir`, instance name), `src/config/location.rs`, `src/slint_shell/instance.rs`.
+- **Code:** `tools/dango-ui-mcp/` (start-up, new tools), `.skillshare/config.yaml` (generates `.mcp.json`), `src/app/startup.rs` (`cache_dir`, `data_dir`, instance name), `src/config/location.rs`, `src/slint_shell/instance.rs`, `src/autostart.rs`, `src/extensions/updates/mod.rs`, the tray hint in `src/slint_shell/mod.rs`.
 - **Dependencies (proxy only):** OS input, screen capture and clipboard crates. Picked in design.
 - **Removed:** `scripts/send-keys.ps1`, `scripts/screenshot.ps1`, the `keys` and `shot` mise tasks.
-- **Docs:** AGENTS.md build facts about `dango-ui`, `keys`/`shot` and `DANGO_CONFIG_DIR` test setups. The task rule in `openspec/config.yaml`.
+- **Docs:** AGENTS.md build facts about `dango-ui`, `keys`/`shot` and `DANGO_CONFIG_DIR` test setups shrink to a link to the `agent-ui-tools` spec plus the platform traps. The task rule in `openspec/config.yaml`.
+- **Open changes:** the open hand check 5.1 in `brightness-schedule` uses `mise run shot` and moves to `screen`. Done tasks in other changes and the archive stay as written.
