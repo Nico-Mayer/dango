@@ -3,19 +3,10 @@
 /tools/*/target/
 .env
 .env.*
+
+# Generated agent setup, see .skillshare/config.yaml
 .agents
 .claude
-!.env.example
-
-# Machine-specific agent settings
-.claude/settings.json
-.claude/settings.local.json
-
-# Agent worktrees
-.claude/worktrees/
 
 # Local audit reports
 /audit/
-
-# skillshare sync state
-.skillshare-manifest.json
