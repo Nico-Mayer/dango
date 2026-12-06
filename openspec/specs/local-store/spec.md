@@ -89,7 +89,9 @@ overwriting it.
 ### Requirement: Local database in the per-user data directory
 
 Dango SHALL persist its data in a single database file in the per-user
-application data directory for the platform, created on first run.
+application data directory for the platform, created on first run. When
+`$DANGO_SANDBOX` is set, the data directory lies inside the sandbox folder
+(see `sandbox-instance`).
 
 #### Scenario: First run creates the database
 
@@ -106,3 +108,9 @@ application data directory for the platform, created on first run.
 
 - **WHEN** Dango runs on Windows
 - **THEN** the database is `dango.sqlite` in `%APPDATA%\com.nimayer.dango\`
+
+#### Scenario: Location in a sandbox
+
+- **WHEN** Dango runs with `$DANGO_SANDBOX` set
+- **THEN** the database is `dango.sqlite` inside the sandbox folder
+- **AND** the platform data directory is not touched

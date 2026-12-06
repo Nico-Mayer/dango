@@ -13,7 +13,8 @@ confirms, so updating never means a trip to GitHub.
 A release build of Dango SHALL check for a newer release once shortly after
 startup and then every 6 hours while it runs. A check SHALL NOT delay startup,
 the hotkey, or search, and SHALL NOT show anything when no update exists or the
-check fails. A development build SHALL never check.
+check fails. A development build or a sandboxed
+instance (see `sandbox-instance`) SHALL never check.
 
 Only a published release with a higher version than the running one counts as
 an update. Drafts and pre-releases do not.
@@ -53,6 +54,11 @@ an update. Drafts and pre-releases do not.
 #### Scenario: Development builds never check
 
 - **WHEN** a development build runs
+- **THEN** it makes no update request at any time
+
+#### Scenario: A sandboxed instance never checks
+
+- **WHEN** a release build runs with `$DANGO_SANDBOX` set
 - **THEN** it makes no update request at any time
 
 ### Requirement: An available update is an item at the top of root search
@@ -211,4 +217,10 @@ update", and the update item SHALL appear in root search.
 
 - **WHEN** the user runs "Check for Updates" in a development build
 - **THEN** the launcher shows "Updates are off in development builds."
+- **AND** no update request is made
+
+#### Scenario: Sandboxed instance
+
+- **WHEN** the user runs "Check for Updates" in a sandboxed release build
+- **THEN** the launcher shows "Updates are off in a sandbox."
 - **AND** no update request is made

@@ -13,7 +13,8 @@ without taking the app down.
 
 Dango SHALL read its configuration from a single TOML file named `config.toml`
 in a fixed directory, `~/.config/dango/` on both platforms, and SHALL honour a
-`$DANGO_CONFIG_DIR` environment override for that directory. The directory SHALL
+`$DANGO_CONFIG_DIR` environment override for that directory. `$DANGO_SANDBOX`
+SHALL take precedence over both (see `sandbox-instance`). The directory SHALL
 be created if it does not exist. The file follows the contract in
 `config-files`.
 
@@ -30,6 +31,12 @@ built-in defaults.
 
 - **WHEN** `$DANGO_CONFIG_DIR` is set and contains a `config.toml`
 - **THEN** Dango reads configuration from there rather than `~/.config/dango/`
+
+#### Scenario: A sandbox relocates the directory
+
+- **WHEN** `$DANGO_SANDBOX` is set
+- **THEN** Dango reads configuration from inside the sandbox folder
+- **AND** ignores `$DANGO_CONFIG_DIR` and `~/.config/dango/`
 
 #### Scenario: An old JSON file is not read
 
