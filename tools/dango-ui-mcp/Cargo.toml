@@ -18,3 +18,8 @@ rmcp = { version = "3.8", default-features = false, features = [
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "time", "sync"] }
 sysinfo = { version = "0.40.1", default-features = false, features = ["system"] }
 serde_json = "1.0.154"
+enigo = { version = "0.6.1", default-features = false }
+xcap = "0.9.11"
+arboard = "3.7.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
+base64 = "0.22"

@@ -8,6 +8,7 @@
 mod dango;
 mod keys;
 mod logs;
+mod os;
 mod snapshot;
 
 use std::sync::{Arc, OnceLock};
@@ -25,6 +26,7 @@ use tokio::process::Child;
 use tokio::sync::Mutex;
 
 use dango::Checkout;
+use keys::KeyEvent;
 
 const LAUNCH: &str = "launch_dango";
 const RESTART: &str = "restart_dango";
@@ -32,6 +34,11 @@ const PRESS: &str = "press";
 const SNAPSHOT: &str = "snapshot";
 const WAIT_FOR: &str = "wait_for";
 const LOGS: &str = "logs";
+const OS_KEYS: &str = "os_keys";
+const SCREEN: &str = "screen";
+const FOREGROUND: &str = "foreground";
+const CLIPBOARD: &str = "clipboard";
+const SCREEN_WIDTH: u32 = 1600;
 /// Slint tools agents should not reach for: raw key dispatch takes Slint's
 /// private key characters, which an agent can't send. `press` covers it.
 const HIDDEN: &[&str] = &["dispatch_key_event"];
@@ -52,6 +59,7 @@ struct Proxy {
     /// is attached: a build listening elsewhere may be another worktree's.
     port: Mutex<Option<u16>>,
     logs: Mutex<logs::Tail>,
+    input: os::Input,
 }
 
 impl Proxy {
@@ -236,22 +244,30 @@ impl Proxy {
     }
 
     async fn press(&self, arguments: JsonObject) -> Result<String, String> {
-        let steps: Vec<String> = arguments
-            .get("steps")
-            .and_then(|steps| serde_json::from_value(steps.clone()).ok())
-            .ok_or("`steps` must be a list of strings.")?;
+        let steps = steps(&arguments)?;
         let events = steps
             .iter()
             .map(|step| keys::parse(step))
             .collect::<Result<Vec<_>, _>>()?;
         let window = self.window(&arguments).await?;
         for event in events.into_iter().flatten() {
+            let (key, event_type) = match event {
+                KeyEvent::Press(key) => (key, "Press"),
+                KeyEvent::Release(key) => (key, "Release"),
+                KeyEvent::Tap(key) => (key, "PressAndRelease"),
+                KeyEvent::Wait(duration) => {
+                    tokio::time::sleep(duration).await;
+                    continue;
+                }
+            };
+            let text = keys::slint_text(key)
+                .ok_or_else(|| format!("{key:?} can't be sent to the window; use `os_keys`."))?;
             self.call(
                 "dispatch_key_event",
                 json!({
                     "windowHandle": window,
-                    "text": event.text(),
-                    "eventType": event.event_type(),
+                    "text": text,
+                    "eventType": event_type,
                 }),
             )
             .await?;
@@ -319,6 +335,68 @@ impl Proxy {
             return Ok("No new log lines.".into());
         }
         Ok(out.join("\n\n"))
+    }
+
+    async fn os_keys(&self, arguments: JsonObject) -> Result<String, String> {
+        let steps = steps(&arguments)?;
+        let events = steps
+            .iter()
+            .map(|step| keys::parse(step))
+            .collect::<Result<Vec<_>, _>>()?;
+        let held = self
+            .input
+            .run(events.into_iter().flatten().collect())
+            .await?;
+        let mut report = format!("Pressed {}.", steps.join(", "));
+        if !held.is_empty() {
+            report.push_str(&format!(" Still held: {held:?}."));
+        }
+        report.push(' ');
+        report.push_str(&self.foreground().await?);
+        Ok(report)
+    }
+
+    async fn sandbox_pid(&self) -> Option<u32> {
+        self.dango.lock().await.as_ref().and_then(Child::id)
+    }
+
+    async fn foreground(&self) -> Result<String, String> {
+        let window = tokio::task::spawn_blocking(os::foreground)
+            .await
+            .map_err(|error| error.to_string())??;
+        Ok(os::describe(window.as_ref(), self.sandbox_pid().await))
+    }
+
+    async fn screen(&self, arguments: JsonObject) -> CallToolResult {
+        let max_width = arguments
+            .get("max_width")
+            .and_then(Value::as_u64)
+            .map_or(SCREEN_WIDTH, |width| width as u32);
+        match tokio::task::spawn_blocking(move || os::screen(max_width)).await {
+            Ok(Ok(png)) => CallToolResult::success(vec![ContentBlock::image(png, "image/png")]),
+            Ok(Err(error)) => failure(error),
+            Err(error) => failure(error.to_string()),
+        }
+    }
+
+    async fn clipboard(&self, arguments: JsonObject) -> CallToolResult {
+        if let Some(wanted) = arguments.get("write").and_then(Value::as_str) {
+            let written = wanted.to_owned();
+            return match tokio::task::spawn_blocking(move || os::write_clipboard(&written)).await {
+                Ok(Ok(())) => text("Wrote the text to the clipboard."),
+                Ok(Err(error)) => failure(error),
+                Err(error) => failure(error.to_string()),
+            };
+        }
+        match tokio::task::spawn_blocking(os::read_clipboard).await {
+            Ok(Ok(os::ClipboardContent::Text(content))) => text(content),
+            Ok(Ok(os::ClipboardContent::Image(png))) => {
+                CallToolResult::success(vec![ContentBlock::image(png, "image/png")])
+            }
+            Ok(Ok(os::ClipboardContent::Empty)) => text("The clipboard holds no text or image."),
+            Ok(Err(error)) => failure(error),
+            Err(error) => failure(error.to_string()),
+        }
     }
 
     async fn tree(&self, arguments: &JsonObject) -> Result<(Vec<Value>, f64, bool), String> {
@@ -393,6 +471,10 @@ impl ServerHandler for Proxy {
             SNAPSHOT => outcome(self.snapshot(arguments).await),
             WAIT_FOR => outcome(self.wait_for(arguments).await),
             LOGS => outcome(self.logs().await),
+            OS_KEYS => outcome(self.os_keys(arguments).await),
+            SCREEN => self.screen(arguments).await,
+            FOREGROUND => outcome(self.foreground().await),
+            CLIPBOARD => self.clipboard(arguments).await,
             _ => {
                 let upstream = self.upstream.lock().await;
                 match upstream.as_ref() {
@@ -406,6 +488,13 @@ impl ServerHandler for Proxy {
         };
         Ok(result.into())
     }
+}
+
+fn steps(arguments: &JsonObject) -> Result<Vec<String>, String> {
+    arguments
+        .get("steps")
+        .and_then(|steps| serde_json::from_value(steps.clone()).ok())
+        .ok_or_else(|| "`steps` must be a list of strings.".into())
 }
 
 fn wants_snapshot(arguments: &JsonObject) -> bool {
@@ -473,6 +562,50 @@ fn own_tools() -> Vec<Tool> {
                     "timeout_ms": {"type": "integer", "minimum": 0},
                     "windowHandle": window_handle,
                 },
+            }),
+        ),
+        tool(
+            OS_KEYS,
+            "Press keys through the operating system, reaching whatever window is in \
+             front, as a real keyboard would: the global hotkey (the sandbox uses \
+             alt+shift+space), shortcuts in other apps, paste. Same steps as `press`, \
+             plus `wait:<ms>`, and `down:<key>` / `up:<key>` to hold a key across steps \
+             and calls. Returns the window in front afterwards; call `foreground` first \
+             and check it before sending enter, escape, or a ctrl chord.",
+            json!({
+                "type": "object",
+                "properties": {"steps": {"type": "array", "items": {"type": "string"}}},
+                "required": ["steps"],
+            }),
+        ),
+        tool(
+            SCREEN,
+            "Capture every display as one PNG, for what lives outside the Dango window: \
+             placement, notices, focus, other apps. For the Dango window itself use \
+             take_screenshot, which needs no screen permission.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "max_width": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Scale down to at most this width. Default 1600.",
+                    },
+                },
+            }),
+        ),
+        tool(
+            FOREGROUND,
+            "Name the window in front: title, app, pid, and whether it is the sandboxed \
+             Dango.",
+            json!({"type": "object"}),
+        ),
+        tool(
+            CLIPBOARD,
+            "Read the system clipboard's text or image, or write text to it with `write`.",
+            json!({
+                "type": "object",
+                "properties": {"write": {"type": "string"}},
             }),
         ),
         tool(
@@ -568,6 +701,7 @@ async fn main() {
         dango: Mutex::default(),
         port: Mutex::default(),
         logs: Mutex::default(),
+        input: os::Input::new(),
     });
     tokio::spawn(proxy.clone().watch());
     proxy.connect().await;
@@ -611,7 +745,7 @@ mod tests {
             .into_iter()
             .map(|tool| tool.name.to_string())
             .collect();
-        for name in [WAIT_FOR, LOGS] {
+        for name in [WAIT_FOR, LOGS, OS_KEYS, SCREEN, FOREGROUND, CLIPBOARD] {
             assert!(names.iter().any(|n| n == name), "{name} missing");
         }
     }

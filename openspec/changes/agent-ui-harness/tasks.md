@@ -39,18 +39,18 @@
 
 ## 5. OS tools
 
-- [ ] 5.1 Add `enigo`, `xcap` and `arboard` to the proxy crate. Verify: `cargo clippy --manifest-path tools/dango-ui-mcp/Cargo.toml --all-targets -- -D warnings` passes on Windows.
-- [ ] 5.2 Split `keys.rs` into a parser that yields neutral key events and a Slint mapper for `press`. `press` must keep its behaviour. Verify: existing and new parser unit tests pass.
-- [ ] 5.3 Add `os_keys`:
+- [x] 5.1 Add `enigo`, `xcap` and `arboard` to the proxy crate. Verify: `cargo clippy --manifest-path tools/dango-ui-mcp/Cargo.toml --all-targets -- -D warnings` passes on Windows.
+- [x] 5.2 Split `keys.rs` into a parser that yields neutral key events and a Slint mapper for `press`. `press` must keep its behaviour. Verify: existing and new parser unit tests pass.
+- [x] 5.3 Add `os_keys`:
   - Uses the `press` grammar plus `wait:<ms>`, `down:<key>` and `up:<key>`, with an `enigo` mapper.
   - Holds a `down:` key across calls until `up:`, and holds the modifier briefly after a chord's key.
   - Returns the foreground window and whether it is the sandbox (by pid).
 
   Verify: unit test of the `enigo` mapping and of the held-key state.
-- [ ] 5.4 Add `screen`: every display in one PNG, `max_width` default 1600, returned as an image block. Its description points window checks to `take_screenshot`. Verify: unit test of stitching and scaling.
-- [ ] 5.5 Add `foreground` from `xcap` (`Window::all`, `is_focused`) and `clipboard` (read text or image, write text). Verify: unit test of the image-to-PNG result and of picking the focused window from a list.
-- [ ] 5.6 macOS: map permission failures to messages naming Accessibility (keys) and Screen Recording (capture). Verify: unit test of the message for each error kind.
-- [ ] 5.7 Windows hand check through `dango-ui`:
+- [x] 5.4 Add `screen`: every display in one PNG, `max_width` default 1600, returned as an image block. Its description points window checks to `take_screenshot`. Verify: unit test of stitching and scaling.
+- [x] 5.5 Add `foreground` from `xcap` (`Window::all`, `is_focused`) and `clipboard` (read text or image, write text). Verify: unit test of the image-to-PNG result and of picking the focused window from a list.
+- [x] 5.6 macOS: map permission failures to messages naming Accessibility (keys) and Screen Recording (capture). Verify: unit test of the message for each error kind.
+- [x] 5.7 Windows hand check through `dango-ui`:
   - `os_keys alt+shift+space` shows the sandbox launcher and names it in front.
   - `down:`/`up:` across two calls holds a key.
   - `screen` returns the full desktop on scaled displays.
