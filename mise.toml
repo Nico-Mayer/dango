@@ -6,7 +6,7 @@ hk = "2.0.0"
 "github:crate-ci/cargo-release" = "1.1.6"
 "cargo:cargo-packager" = "0.11.8"
 "github:slint-ui/slint" = { version = "1.18.1", matching = "slint-lsp" }
-"aqua:runkids/skillshare" = "0.28.2"
+"aqua:runkids/skillshare" = "0.37.1"
 
 [tasks.check]
 description = "Check formatting and run clippy on every file, as CI does"
