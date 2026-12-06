@@ -8,7 +8,7 @@
 - [x] 1.4 Skip update checks in a sandbox, and show `Updates are off in a sandbox.` from "Check for Updates". Verify: `cargo test` on the decision and the shown text.
 - [x] 1.5 Set the tray hint to `Dango sandbox` in a sandbox. Verify: `cargo test` on the hint text.
 - [x] 1.6 Document `DANGO_SANDBOX` in `docs/development.md` and the AGENTS.md release-testing facts (`docs/config.md` is generated from the schema and names no environment variable). Verify: the docs test for `docs/config.md` still passes.
-- [ ] 1.7 Windows hand check: with the installed Dango running, start `target/debug/dango` with `DANGO_SANDBOX` set. Both run. A second start with the same sandbox shows its launcher. A copied text lands in the sandbox database (the installed Dango records it on its own). The tray shows two icons with different tooltips.
+- [x] 1.7 Windows hand check: with the installed Dango running, start `target/debug/dango` with `DANGO_SANDBOX` set. Both run. A second start with the same sandbox shows its launcher. A copied text lands in the sandbox database (the installed Dango records it on its own). The tray shows two icons with different tooltips.
 - [x] 1.8 macOS hand check: same as 1.7 on the Mac, plus the lock file and socket sit apart from the installed Dango's.
 
 ## 2. Proxy start-up
