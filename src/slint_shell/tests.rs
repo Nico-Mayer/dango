@@ -1120,7 +1120,7 @@ mod list_view {
     #[test]
     fn hiding_lets_go_of_file_images() {
         let h = Harness::root(results(3));
-        let icon = concat!(env!("CARGO_MANIFEST_DIR"), "/icons/32x32.png");
+        let icon = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons/32x32.png");
         h.view(tree(
             vec![ListItem {
                 icon: Some(icon.into()),
@@ -1456,7 +1456,7 @@ mod detail {
     use super::*;
     use crate::protocol::{ItemDetail, Metadata};
 
-    const IMAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/icons/32x32.png");
+    const IMAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons/32x32.png");
 
     fn source() -> Vec<Metadata> {
         vec![Metadata {

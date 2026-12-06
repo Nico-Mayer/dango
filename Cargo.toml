@@ -12,15 +12,15 @@ publish = false
 [package.metadata.packager]
 productName = "Dango"
 identifier = "com.nimayer.dango"
-icons = ["icons/icon.ico", "icons/icon.icns"]
+icons = ["assets/icons/icon.ico", "assets/icons/icon.icns"]
 beforePackagingCommand = "cargo build --release"
 
 [package.metadata.packager.nsis]
 installMode = "currentUser"
 
 [package.metadata.packager.macos]
-infoPlistPath = "Info.plist"
-entitlements = "Entitlements.plist"
+infoPlistPath = "assets/macos/Info.plist"
+entitlements = "assets/macos/Entitlements.plist"
 
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary

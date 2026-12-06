@@ -498,7 +498,7 @@ fn reveal_after_draw(
 }
 
 fn tray_icon() -> slint::Image {
-    decode_png(include_bytes!("../../icons/32x32.png")).unwrap_or_default()
+    decode_png(include_bytes!("../../assets/icons/32x32.png")).unwrap_or_default()
 }
 
 fn decode_png(bytes: &[u8]) -> Option<slint::Image> {

@@ -702,7 +702,11 @@ total-megabytes = 8",
     #[test]
     fn an_image_entry_shows_its_own_thumbnail() {
         let (extension, history, _) = setup();
-        let png = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/icon.png")).unwrap();
+        let png = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/assets/icons/icon.png"
+        ))
+        .unwrap();
         history
             .record(Content::Image(png), None, Bounds::default(), 1)
             .unwrap();

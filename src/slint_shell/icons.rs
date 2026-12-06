@@ -379,7 +379,7 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("dango-icon-{}-{name}.png", uuid::Uuid::new_v4()));
         std::fs::copy(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/icons/32x32.png"),
+            concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons/32x32.png"),
             &path,
         )
         .unwrap();
