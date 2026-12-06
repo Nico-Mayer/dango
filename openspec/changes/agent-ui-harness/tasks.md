@@ -28,7 +28,7 @@
 - [x] 3.2 Before every launch and restart, replace `config/` from the fixture and delete `data/` and `cache/clipboard/` in `<worktree>/target/dango-sandbox`, keeping the rest of `cache/`. Then start the build with `DANGO_SANDBOX` there. Verify: unit test of the reset in the proxy crate.
 - [x] 3.3 Pick a free port per launch, connect only to it, stop attaching to 9315, and show the launcher by running the exe again with the same env. Verify: `cargo test --manifest-path tools/dango-ui-mcp/Cargo.toml`.
 - [x] 3.4 Windows hand check through `dango-ui`: with the installed Dango running, `launch_dango` succeeds. `restart_dango` resets clipboard history. The installed Dango keeps its hotkey and CapsLock.
-- [ ] 3.5 macOS hand check: same as 3.4 on the Mac.
+- [x] 3.5 macOS hand check: same as 3.4 on the Mac.
 
 ## 4. Observation tools
 
