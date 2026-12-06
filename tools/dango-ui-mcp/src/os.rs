@@ -275,6 +275,12 @@ struct Shot {
 
 /// Every display in one PNG, as base64, no wider than `max_width`.
 pub fn screen(max_width: u32) -> Result<String, String> {
+    if !may_capture() {
+        return Err(format!(
+            "Couldn't capture the screen. {}",
+            permission_hint(Permission::ScreenRecording)
+        ));
+    }
     let monitors = xcap::Monitor::all().map_err(|error| capture_failure(&format!("{error}")))?;
     let mut shots = Vec::new();
     for monitor in monitors {
@@ -292,6 +298,17 @@ pub fn screen(max_width: u32) -> Result<String, String> {
     }
     let image = scale_to(stitch(shots).ok_or("No display to capture.")?, max_width);
     png_base64(&image)
+}
+
+/// Without Screen Recording macOS returns no error, only the wallpaper.
+#[cfg(target_os = "macos")]
+fn may_capture() -> bool {
+    objc2_core_graphics::CGPreflightScreenCaptureAccess()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn may_capture() -> bool {
+    true
 }
 
 fn capture_failure(error: &str) -> String {

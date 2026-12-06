@@ -341,6 +341,7 @@ dependencies = [
  "base64 0.22.1",
  "enigo",
  "image",
+ "objc2-core-graphics",
  "rmcp",
  "serde_json",
  "sysinfo",
