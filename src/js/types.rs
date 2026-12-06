@@ -5,7 +5,7 @@ use std::path::Path;
 
 pub const FILE_NAME: &str = "dango.d.ts";
 
-const TYPES: &str = include_str!("../../assets/dango.d.ts");
+const TYPES: &str = include_str!("dango.d.ts");
 
 /// Writes the types file into an existing extensions folder, unless it
 /// already holds this version. A missing folder stays missing.
@@ -98,7 +98,7 @@ mod tests {
         if std::env::var_os(UPDATE).is_some() {
             std::fs::write(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("assets")
+                    .join("src/js")
                     .join(FILE_NAME),
                 &generated,
             )
@@ -107,7 +107,7 @@ mod tests {
         }
         assert!(
             generated == TYPES,
-            "assets/dango.d.ts is out of date. Run:\n  env {UPDATE}=1 cargo test the_shipped_types_are_current"
+            "src/js/dango.d.ts is out of date. Run:\n  env {UPDATE}=1 cargo test the_shipped_types_are_current"
         );
     }
 
