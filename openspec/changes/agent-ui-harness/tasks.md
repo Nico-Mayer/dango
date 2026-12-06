@@ -20,7 +20,7 @@
   - A session in a fresh worktree connects well under 30 s in the Claude Code MCP log.
   - Two worktrees with different proxy source each run their own proxy after a restart.
 - [ ] 2.3 macOS check for 2.2: the task runs from fish, finds the git common dir, and a session in a fresh worktree connects in time.
-- [ ] 2.4 Cut the AGENTS.md `dango-ui` build facts down to a link to the `agent-ui-tools` spec, keeping only the traps (exe rename on Windows, shared target, prebuild). Verify: no fact repeats a tool behaviour the spec states, or still names the compile-time checkout.
+- [x] 2.4 Cut the AGENTS.md `dango-ui` build facts down to a link to the `agent-ui-tools` spec, keeping only the traps (exe rename on Windows, shared target, prebuild). Verify: no fact repeats a tool behaviour the spec states, or still names the compile-time checkout.
 
 ## 3. Proxy starts a fresh sandbox
 
