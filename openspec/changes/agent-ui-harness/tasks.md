@@ -56,7 +56,7 @@
   - `screen` returns the full desktop on scaled displays.
   - With Notepad in front, `foreground` names Notepad.
   - A Dango copy action shows up in `clipboard`.
-- [ ] 5.8 macOS hand check: same as 5.7, plus the permission messages with Accessibility and Screen Recording revoked for the terminal.
+- [x] 5.8 macOS hand check: same as 5.7, plus the permission messages with Accessibility and Screen Recording revoked for the terminal.
 
 ## 6. Retire the scripts
 
