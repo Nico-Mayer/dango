@@ -48,16 +48,6 @@ description = "Build the installer for this platform"
 run = "cargo packager --release --formats app,dmg"
 run_windows = "cargo packager --release --formats nsis"
 
-[tasks.keys]
-description = "Press keys through SendInput (Windows only)"
-run = "echo 'keys is Windows only' >&2; exit 1"
-run_windows = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/send-keys.ps1"
-
-[tasks.shot]
-description = "Capture every display and print the PNG path (Windows only)"
-run = "echo 'shot is Windows only' >&2; exit 1"
-run_windows = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/screenshot.ps1"
-
 [tasks.release]
 description = "Cut a release: derive version, changelog, commit, tag, push"
 run = "node scripts/release.mjs"

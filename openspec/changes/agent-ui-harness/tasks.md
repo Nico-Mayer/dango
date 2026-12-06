@@ -60,12 +60,12 @@
 
 ## 6. Retire the scripts
 
-- [ ] 6.1 Delete `scripts/send-keys.ps1`, `scripts/screenshot.ps1` and the `keys` and `shot` mise tasks. Verify:
+- [x] 6.1 Delete `scripts/send-keys.ps1`, `scripts/screenshot.ps1` and the `keys` and `shot` mise tasks. Verify:
   - `mise tasks` no longer lists them.
   - `rg 'send-keys|screenshot.ps1|mise run (keys|shot)' --glob '!openspec/changes/**' --glob '!CHANGELOG.md'` finds nothing.
-- [ ] 6.2 Rewrite the open hand check 5.1 in `openspec/changes/brightness-schedule/tasks.md` to use `screen` instead of `mise run shot`. Verify: `openspec validate brightness-schedule` passes.
-- [ ] 6.3 Rewrite the AGENTS.md facts that rely on `keys` and `shot` (hotkey, focus, paste, monitor checks, macOS notes) to name the new tools, keeping only the traps. Verify: read-through against the `agent-ui-tools` spec, with no tool behaviour stated twice.
-- [ ] 6.4 Change the manual-check rule in `openspec/config.yaml` to name the `dango-ui` OS tools instead of the scripts. Verify: `openspec validate agent-ui-harness --strict` still passes.
+- [x] 6.2 Rewrite the open hand check 5.1 in `openspec/changes/brightness-schedule/tasks.md` to use `screen` instead of `mise run shot`. Verify: `openspec validate brightness-schedule` passes.
+- [x] 6.3 Rewrite the AGENTS.md facts that rely on `keys` and `shot` (hotkey, focus, paste, monitor checks, macOS notes) to name the new tools, keeping only the traps. Verify: read-through against the `agent-ui-tools` spec, with no tool behaviour stated twice.
+- [x] 6.4 Change the manual-check rule in `openspec/config.yaml` to name the `dango-ui` OS tools instead of the scripts. Verify: `openspec validate agent-ui-harness --strict` still passes.
 
 ## 7. Integration
 
