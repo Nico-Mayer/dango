@@ -28,11 +28,12 @@ cache directories. `$DANGO_SANDBOX` SHALL take precedence over
 - **WHEN** both `$DANGO_SANDBOX` and `$DANGO_CONFIG_DIR` are set
 - **THEN** Dango reads its config from the sandbox folder
 
-#### Scenario: Copied text stays in the sandbox
+#### Scenario: Copied text is stored in the sandbox
 
 - **WHEN** a sandboxed Dango records a clipboard entry
-- **THEN** the entry appears in the sandboxed instance's clipboard history
-- **AND** the normal instance's clipboard history does not gain it
+- **THEN** the entry is stored in the sandbox's database
+- **AND** the sandboxed instance writes nothing to the normal instance's
+  database; a normal instance that runs records the same copy on its own
 
 ### Requirement: A sandboxed instance has its own identity
 
