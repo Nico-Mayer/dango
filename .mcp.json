@@ -1,14 +1,13 @@
 {
   "mcpServers": {
     "dango-ui": {
-      "type": "stdio",
-      "command": "cargo",
       "args": [
         "run",
         "--quiet",
-        "--manifest-path",
-        "tools/dango-ui-mcp/Cargo.toml"
-      ]
+        "mcp:serve"
+      ],
+      "command": "mise",
+      "type": "stdio"
     }
   }
 }

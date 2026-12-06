@@ -14,7 +14,7 @@
 ## 2. Proxy start-up
 
 - [x] 2.1 Find the checkout at start-up by walking up from the working directory to the folder holding `tools/dango-ui-mcp/Cargo.toml`. Verify: unit test in `tools/dango-ui-mcp` (`cargo test --manifest-path tools/dango-ui-mcp/Cargo.toml`).
-- [ ] 2.2 Add the hidden `mcp:serve` mise task (shared `CARGO_TARGET_DIR` from the git common dir, `quiet`). Change the `dango-ui` entry with `skillshare mcp -p` to run it, never by editing `.mcp.json`. Prebuild the proxy in `mise run agents`. Verify on Windows:
+- [x] 2.2 Add the hidden `mcp:serve` mise task (shared `CARGO_TARGET_DIR` from the git common dir, `quiet`). Change the `dango-ui` entry with `skillshare mcp -p` to run it, never by editing `.mcp.json`. Prebuild the proxy in `mise run agents`. Verify on Windows:
   - After `mise run agents`, `.mcp.json` runs `mise run --quiet mcp:serve`.
   - The task prints nothing to stdout before the server's first response.
   - A session in a fresh worktree connects well under 30 s in the Claude Code MCP log.

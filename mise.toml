@@ -19,11 +19,29 @@ run = "cargo run --features slint/mcp"
 
 [tasks.agents]
 description = "Apply the agent setup in .skillshare: skills, MCP servers, plugins"
+depends_post = ["mcp:build"]
 run = [
   "skillshare install -p",
   "skillshare sync -p --all",
   "skillshare sync plugins -p --no-tui",
 ]
+
+# Every worktree builds the dango-ui proxy into the main checkout's target
+# folder, so a session in a new worktree reuses the built dependencies instead
+# of compiling them past Claude Code's start-up timeout.
+[tasks."mcp:build"]
+description = "Build the dango-ui MCP proxy"
+hide = true
+env = { CARGO_TARGET_DIR = "{{ vars.mcp_target }}" }
+run = "cargo build --quiet --manifest-path tools/dango-ui-mcp/Cargo.toml"
+
+[tasks."mcp:serve"]
+description = "Run the dango-ui MCP proxy on stdio"
+hide = true
+quiet = true
+raw = true
+env = { CARGO_TARGET_DIR = "{{ vars.mcp_target }}" }
+run = "cargo run --quiet --manifest-path tools/dango-ui-mcp/Cargo.toml"
 
 [tasks.package]
 description = "Build the installer for this platform"
@@ -69,6 +87,9 @@ run = [
   { task = "agents" },
   { task = "skills:openspec" },
 ]
+
+[vars]
+mcp_target = "{{ exec(command='git rev-parse --path-format=absolute --git-common-dir') }}/../target/dango-ui-mcp"
 
 [settings]
 idiomatic_version_file_enable_tools = ["rust"]

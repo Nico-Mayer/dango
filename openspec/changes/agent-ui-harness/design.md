@@ -31,7 +31,13 @@ Manifest and view protocol are not touched.
 
 The `dango-ui` entry in `.skillshare/config.yaml`, changed through `skillshare mcp -p`, runs `mise run --quiet mcp:serve`. `mise run agents` then writes it to `.mcp.json`, which is never edited by hand. The task sets `CARGO_TARGET_DIR` to `<git common dir>/../target/dango-ui-mcp`, which is the main checkout's `target/`, and runs `cargo run --quiet --manifest-path tools/dango-ui-mcp/Cargo.toml`. `mise run agents`, which runs after clone and in mise's postinstall, also builds the proxy once.
 
-All dependencies are then built and shared. A new worktree compiles only the proxy crate itself, because cargo's fingerprint for a path package includes its path. That is the small part of the 23-29 s. Task 2.2 measures it.
+All dependencies are then built and shared. Measured on Windows: 4.6-7 s from start to the first answer in a fresh worktree, against 23-29 s before.
+
+All worktrees write the same `dango-ui-mcp.exe` (MSVC names it without a hash), and cargo re-links that shared file into place even for a worktree whose own build it counts as fresh. Without help, one worktree ran another's proxy source (seen in task 2.2). The proxy's `build.rs` therefore names a file that never exists in `rerun-if-changed`, so cargo rebuilds the small proxy crate on every start, about 1-2 s.
+
+Also rejected for this:
+- **`build.build-dir` shared with a per-worktree target.** Tried: cargo re-links the shared output into each target, so it is just as stale.
+- **Copying main's target into a new worktree.** About 1.1 GB per worktree.
 
 Rejected:
 - **Status quo with per-worktree targets.** That is the timeout.
@@ -40,7 +46,7 @@ Rejected:
 - **Raising `MCP_TIMEOUT`.** Hides the cost, and it is a user-level setting outside the repo.
 - **mise daemons.** They supervise long-running processes, but the slow part is the compile.
 
-All worktrees write the same `dango-ui-mcp.exe` (MSVC names it without a hash), so they rebuild over each other. The existing rename-aside trick in `release_own_exe` keeps the running exe replaceable. Mise must write nothing to stdout ahead of the protocol: its warnings go to stderr, and the task sets `quiet`. Task 2.2 verifies this.
+The existing rename-aside trick in `release_own_exe` keeps the running exe replaceable. Mise must write nothing to stdout ahead of the protocol: its warnings go to stderr, and the task sets `quiet`. Task 2.2 verifies this.
 
 ### 2. Checkout found at start-up
 
@@ -117,7 +123,7 @@ Rejected:
 - **Two worktrees' sandboxes share one fixture hotkey, and only the first registers it.** Dango already reports the clash. `os_keys` with the hotkey then reaches the first one, and its result names the foreground pid, so the agent can tell.
 - **Mise output corrupts the stdio stream.** Mitigation: `quiet` task and a check in task 2.2. Fallback: the skillshare entry calls `cargo` directly with `--target-dir` set by a small wrapper.
 - **Screen capture puts private screen content in the agent's context.** Mitigation: `screen` runs only when called, and its description sends window checks to `take_screenshot`.
-- **One worktree runs another worktree's proxy build.** Both write the same exe, and cargo may still see the first worktree's build as fresh by mtime. Low impact: the checkout is found at start-up, so only proxy code differences matter, and those are rare. Task 2.2 checks two worktrees with different proxy source.
+- **The always-rebuild costs 1-2 s per session start and on every proxy `cargo test`.** Accepted: still far inside the 30 s limit.
 - **A show run outlives a dead first instance.** If the sandbox exits, the next show run becomes a full instance the proxy doesn't track. Low impact: `stop` kills by exe path.
 - **`os_keys` presses into whatever is in front, which could be the author's editor.** Mitigation: the result always names the foreground window. The tool description tells agents to check it first, as AGENTS.md already does for `keys`.
 - **`DefaultHasher` output changes with a Rust update.** Two builds then disagree on the sandbox identity, and a second launch starts a second process instead of showing the first. Low impact: the proxy kills its own builds by exe path before every start anyway.

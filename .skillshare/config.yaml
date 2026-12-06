@@ -7,26 +7,21 @@ targets:
   - name: universal
     skills:
       mode: copy
-
 skills:
   - name: rust-skills
     source: https://github.com/leonardomso/rust-skills
   - name: ux-writing-skill
     source: https://github.com/content-designer/ux-writing-skill
-
 mcp:
   servers:
     dango-ui:
-      transport: stdio
-      command: cargo
+      command: mise
       args:
         - run
         - --quiet
-        - --manifest-path
-        - tools/dango-ui-mcp/Cargo.toml
+        - mcp:serve
       targets:
         - claude
-
 plugins:
   version: 2
   packages:
@@ -37,11 +32,9 @@ plugins:
         claude:
           source: https://github.com/slint-ui/ai-plugins.git
           plugin: slint
-
 ignore:
   - .DS_Store
   - .git/
   - __pycache__/
-
 audit:
   block_threshold: CRITICAL
