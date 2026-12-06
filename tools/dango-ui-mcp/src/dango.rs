@@ -11,6 +11,8 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tokio::process::{Child, Command};
 
 const SANDBOX_ENV: &str = "DANGO_SANDBOX";
+/// A show request hands over to the running sandbox and exits at once.
+const SHOW_EXIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct Checkout {
@@ -117,7 +119,21 @@ impl Checkout {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
-        command.status().map(|_| ())
+        let mut show = command.spawn()?;
+        let started = std::time::Instant::now();
+        while started.elapsed() < SHOW_EXIT {
+            if show.try_wait()?.is_some() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // It found no running sandbox and became the instance itself.
+        let _ = show.kill();
+        let _ = show.wait();
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the show request started a second Dango instead",
+        ))
     }
 
     /// Kills every process running this checkout's debug build, however it
