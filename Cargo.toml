@@ -6,7 +6,11 @@ authors = ["nimayer"]
 edition = "2021"
 publish = false
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+[package.metadata.release]
+allow-branch = ["main"]
+tag-name = "v{{version}}"
+pre-release-commit-message = "chore(release): v{{version}}"
+pre-release-hook = ["node", "scripts/changelog.mjs"]
 
 # Keys are camelCase: cargo-packager reads this table as its JSON config.
 [package.metadata.packager]
