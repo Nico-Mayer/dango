@@ -70,7 +70,7 @@
 ## 7. Integration
 
 - [x] 7.1 Run `mise run check` and `cargo test`, plus clippy and tests on the proxy crate. Verify: all pass.
-- [ ] 7.2 Run the `ponytail-review` skill in a fresh subagent on the change's commits, without the apply context. Report findings to the author.
+- [x] 7.2 Run the `ponytail-review` skill in a fresh subagent on the change's commits, without the apply context. Report findings to the author.
 
 ## Workflow follow-up
 
