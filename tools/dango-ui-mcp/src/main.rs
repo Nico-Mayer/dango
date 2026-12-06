@@ -120,6 +120,8 @@ impl Proxy {
             return text("Dango is already running with its MCP server.");
         }
         self.stop().await;
+        // The build log and the sandbox's dango.log start over below.
+        *self.logs.lock().await = logs::Tail::default();
         if let Err(error) = self.checkout.build().await {
             return failure(error);
         }
@@ -183,7 +185,6 @@ impl Proxy {
     }
 
     async fn restart(&self) -> CallToolResult {
-        self.upstream.lock().await.take();
         let stopped = self.stop().await;
         let result = self.launch().await;
         if stopped == 0 || result.is_error == Some(true) {
@@ -361,10 +362,11 @@ impl Proxy {
     }
 
     async fn foreground(&self) -> Result<String, String> {
-        let window = tokio::task::spawn_blocking(os::foreground)
+        let sandbox = self.sandbox_pid().await;
+        let window = tokio::task::spawn_blocking(move || os::foreground(sandbox))
             .await
             .map_err(|error| error.to_string())??;
-        Ok(os::describe(window.as_ref(), self.sandbox_pid().await))
+        Ok(os::describe(window.as_ref(), sandbox))
     }
 
     async fn screen(&self, arguments: JsonObject) -> CallToolResult {
@@ -704,11 +706,11 @@ async fn main() {
         input: os::Input::new(),
     });
     tokio::spawn(proxy.clone().watch());
-    proxy.connect().await;
-    let Ok(server) = proxy.serve(stdio()).await else {
+    let Ok(server) = proxy.clone().serve(stdio()).await else {
         return;
     };
     let _ = server.waiting().await;
+    proxy.input.release_all().await;
 }
 
 #[cfg(test)]

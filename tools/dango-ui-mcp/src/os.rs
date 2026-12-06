@@ -60,6 +60,19 @@ impl Input {
         Self { jobs }
     }
 
+    pub async fn release_all(&self) {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let job: Job = Box::new(move |state| {
+            if state.enigo.is_some() {
+                state.release_all();
+            }
+            let _ = reply.send(());
+        });
+        if self.jobs.send(job).is_ok() {
+            let _ = answer.await;
+        }
+    }
+
     /// Presses the events in order. Returns the keys still held after them.
     pub async fn run(&self, events: Vec<KeyEvent>) -> Result<Vec<Key>, String> {
         let (reply, answer) = tokio::sync::oneshot::channel();
@@ -94,7 +107,16 @@ impl InputState {
     }
 
     fn run(&mut self, events: Vec<KeyEvent>) -> Result<Vec<Key>, String> {
+        unmappable(&events)?;
         self.enigo()?;
+        let result = self.send_all(events);
+        if result.is_err() {
+            self.release_all();
+        }
+        result
+    }
+
+    fn send_all(&mut self, events: Vec<KeyEvent>) -> Result<Vec<Key>, String> {
         let mut after_tap = false;
         for event in events {
             match event {
@@ -122,6 +144,14 @@ impl InputState {
         Ok(self.held.iter().copied().collect())
     }
 
+    /// Lets go of every key still held, so none stays down system-wide.
+    fn release_all(&mut self) {
+        let held = std::mem::take(&mut self.held);
+        for key in held.into_iter().rev() {
+            let _ = self.send(key, Direction::Release);
+        }
+    }
+
     fn send(&mut self, key: Key, direction: Direction) -> Result<(), String> {
         let os_key = keys::os_key(key)
             .ok_or_else(|| format!("{key:?} can't be pressed through this operating system."))?;
@@ -129,6 +159,23 @@ impl InputState {
             .key(os_key, direction)
             .map_err(|error| format!("Couldn't press {key:?}: {error}"))
     }
+}
+
+/// Refuses the whole run before any key goes down, so a key this system
+/// can't press never strands a modifier pressed ahead of it.
+fn unmappable(events: &[KeyEvent]) -> Result<(), String> {
+    for event in events {
+        let key = match *event {
+            KeyEvent::Press(key) | KeyEvent::Release(key) | KeyEvent::Tap(key) => key,
+            KeyEvent::Wait(_) => continue,
+        };
+        if keys::os_key(key).is_none() {
+            return Err(format!(
+                "{key:?} can't be pressed through this operating system; nothing was pressed."
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn track(held: &mut BTreeSet<Key>, event: &KeyEvent) {
@@ -149,16 +196,56 @@ pub struct Foreground {
     pub pid: u32,
 }
 
-pub fn foreground() -> Result<Option<Foreground>, String> {
+struct Candidate {
+    window: Foreground,
+    focused: bool,
+    height: u32,
+}
+
+pub fn foreground(sandbox_pid: Option<u32>) -> Result<Option<Foreground>, String> {
     let windows = xcap::Window::all().map_err(|error| format!("Couldn't list windows: {error}"))?;
-    Ok(windows
+    let candidates = windows
         .into_iter()
-        .find(|window| window.is_focused().unwrap_or(false))
-        .map(|window| Foreground {
-            title: window.title().unwrap_or_default(),
-            app: window.app_name().unwrap_or_default(),
-            pid: window.pid().unwrap_or(0),
-        }))
+        .map(|window| Candidate {
+            focused: window.is_focused().unwrap_or(false),
+            height: window.height().unwrap_or(0),
+            window: Foreground {
+                title: window.title().unwrap_or_default(),
+                app: window.app_name().unwrap_or_default(),
+                pid: window.pid().unwrap_or(0),
+            },
+        })
+        .collect();
+    Ok(pick(candidates, sandbox_pid, cfg!(target_os = "macos")))
+}
+
+/// xcap's focus on macOS means "belongs to the active app", and the launcher
+/// is a panel that never activates Dango. There the list holds on-screen
+/// windows only, so a sandbox window in it is the launcher holding the
+/// keyboard; the tallest one, since the notice is a window too.
+fn pick(
+    candidates: Vec<Candidate>,
+    sandbox_pid: Option<u32>,
+    panel_takes_keys: bool,
+) -> Option<Foreground> {
+    if panel_takes_keys {
+        let launcher = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| Some(candidate.window.pid) == sandbox_pid)
+            .max_by_key(|(_, candidate)| candidate.height)
+            .map(|(index, _)| index);
+        if let Some(index) = launcher {
+            return candidates
+                .into_iter()
+                .nth(index)
+                .map(|candidate| candidate.window);
+        }
+    }
+    candidates
+        .into_iter()
+        .find(|candidate| candidate.focused)
+        .map(|candidate| candidate.window)
 }
 
 pub fn describe(foreground: Option<&Foreground>, sandbox_pid: Option<u32>) -> String {
@@ -356,6 +443,13 @@ mod tests {
     }
 
     #[test]
+    fn a_run_with_an_unpressable_key_is_refused_whole() {
+        let events = keys::parse("ctrl+backtab").unwrap();
+        assert!(unmappable(&events).is_err());
+        assert!(unmappable(&keys::parse("ctrl+k").unwrap()).is_ok());
+    }
+
+    #[test]
     fn held_keys_stay_until_released() {
         let mut held = BTreeSet::new();
         track(&mut held, &KeyEvent::Press(Key::Shift));
@@ -375,6 +469,45 @@ mod tests {
         assert!(describe(Some(&window), Some(42)).contains("the sandboxed Dango"));
         assert!(describe(Some(&window), Some(7)).contains("not the sandboxed Dango"));
         assert_eq!(describe(None, Some(42)), "No window is in front.");
+    }
+
+    fn candidate(pid: u32, focused: bool, height: u32) -> Candidate {
+        Candidate {
+            window: Foreground {
+                title: format!("window of {pid}"),
+                app: String::new(),
+                pid,
+            },
+            focused,
+            height,
+        }
+    }
+
+    #[test]
+    fn the_focused_window_is_in_front() {
+        let front = pick(
+            vec![candidate(1, false, 500), candidate(2, true, 300)],
+            Some(1),
+            false,
+        );
+        assert_eq!(front.map(|window| window.pid), Some(2));
+    }
+
+    #[test]
+    fn a_showing_panel_is_in_front_where_panels_take_keys() {
+        let front = pick(
+            vec![
+                candidate(2, true, 900),
+                candidate(1, false, 80),
+                candidate(1, false, 400),
+            ],
+            Some(1),
+            true,
+        )
+        .unwrap();
+        assert_eq!((front.pid, front.title.as_str()), (1, "window of 1"));
+        let hidden = pick(vec![candidate(2, true, 900)], Some(1), true);
+        assert_eq!(hidden.map(|window| window.pid), Some(2));
     }
 
     #[test]
