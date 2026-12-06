@@ -25,7 +25,6 @@ impl Checkout {
     pub fn new() -> Self {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let root = find_root(&cwd).unwrap_or(cwd);
-        let root = std::fs::canonicalize(&root).unwrap_or(root);
         let log = root.join("target").join("dango-ui-mcp.log");
         Self { root, log }
     }
@@ -125,7 +124,7 @@ impl Checkout {
     /// was started, and waits until they are gone. Never touches an installed
     /// Dango. Returns how many it stopped.
     pub fn stop(&self) -> usize {
-        let exe = self.exe();
+        let exe = std::fs::canonicalize(self.exe()).unwrap_or_else(|_| self.exe());
         let Ok(mut system) = System::new() else {
             return 0;
         };

@@ -7,6 +7,7 @@
 
 mod dango;
 mod keys;
+mod logs;
 mod snapshot;
 
 use std::sync::{Arc, OnceLock};
@@ -29,6 +30,13 @@ const LAUNCH: &str = "launch_dango";
 const RESTART: &str = "restart_dango";
 const PRESS: &str = "press";
 const SNAPSHOT: &str = "snapshot";
+const WAIT_FOR: &str = "wait_for";
+const LOGS: &str = "logs";
+/// Slint tools agents should not reach for: raw key dispatch takes Slint's
+/// private key characters, which an agent can't send. `press` covers it.
+const HIDDEN: &[&str] = &["dispatch_key_event"];
+const WAIT_DEFAULT: Duration = Duration::from_secs(5);
+const WAIT_MAX: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_secs(2);
 /// A cold debug build of the whole app takes minutes.
 const LAUNCH_DEADLINE: Duration = Duration::from_secs(600);
@@ -43,6 +51,7 @@ struct Proxy {
     /// The Slint server port of the build this server started. Nothing else
     /// is attached: a build listening elsewhere may be another worktree's.
     port: Mutex<Option<u16>>,
+    logs: Mutex<logs::Tail>,
 }
 
 impl Proxy {
@@ -247,17 +256,79 @@ impl Proxy {
             )
             .await?;
         }
-        Ok(format!("Pressed {}.", steps.join(", ")))
+        let pressed = format!("Pressed {}.", steps.join(", "));
+        if wants_snapshot(&arguments) {
+            return Ok(format!("{pressed}\n\n{}", self.snapshot(arguments).await?));
+        }
+        Ok(pressed)
     }
 
     async fn snapshot(&self, arguments: JsonObject) -> Result<String, String> {
-        let window = self.window(&arguments).await?;
+        let (elements, height, truncated) = self.tree(&arguments).await?;
+        Ok(snapshot::render(&elements, height, truncated))
+    }
+
+    async fn wait_for(&self, arguments: JsonObject) -> Result<String, String> {
+        let wanted = |key: &str| {
+            arguments
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        let (label, value) = (wanted("label"), wanted("value"));
+        if label.is_none() && value.is_none() {
+            return Err("Give `label`, `value`, or both.".into());
+        }
+        let timeout = arguments
+            .get("timeout_ms")
+            .and_then(Value::as_u64)
+            .map_or(WAIT_DEFAULT, Duration::from_millis)
+            .min(WAIT_MAX);
+        let started = Instant::now();
+        loop {
+            let (elements, height, truncated) = self.tree(&arguments).await?;
+            if snapshot::contains(&elements, label.as_deref(), value.as_deref()) {
+                return Ok(snapshot::render(&elements, height, truncated));
+            }
+            if started.elapsed() >= timeout {
+                return Err(format!(
+                    "Nothing matched within {} ms. Last snapshot:\n{}",
+                    timeout.as_millis(),
+                    snapshot::render(&elements, height, truncated)
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    async fn logs(&self) -> Result<String, String> {
+        let mut tail = self.logs.lock().await;
+        let mut out = Vec::new();
+        for path in [
+            self.checkout.log.clone(),
+            self.checkout.sandbox().join("config").join("dango.log"),
+        ] {
+            let new = tail
+                .read_new(&path)
+                .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
+            if !new.is_empty() {
+                out.push(format!("== {} ==\n{}", path.display(), new.trim_end()));
+            }
+        }
+        if out.is_empty() {
+            return Ok("No new log lines.".into());
+        }
+        Ok(out.join("\n\n"))
+    }
+
+    async fn tree(&self, arguments: &JsonObject) -> Result<(Vec<Value>, f64, bool), String> {
+        let window = self.window(arguments).await?;
         let properties = self
             .call("get_window_properties", json!({ "windowHandle": window }))
             .await?;
         let scale = properties["scaleFactor"].as_f64().unwrap_or(1.0);
         let height = properties["size"]["height"].as_f64().unwrap_or(0.0) / scale;
-        let tree = self
+        let mut tree = self
             .call(
                 "get_element_tree",
                 json!({
@@ -266,15 +337,11 @@ impl Proxy {
                 }),
             )
             .await?;
-        let elements = tree["elements"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        Ok(snapshot::render(
-            elements,
-            height,
-            tree["truncated"].as_bool().unwrap_or(false),
-        ))
+        let truncated = tree["truncated"].as_bool().unwrap_or(false);
+        let Value::Array(elements) = tree["elements"].take() else {
+            return Ok((Vec::new(), height, truncated));
+        };
+        Ok((elements, height, truncated))
     }
 }
 
@@ -287,10 +354,11 @@ impl ServerHandler for Proxy {
                 .build(),
         )
         .with_instructions(
-            "Inspects and drives the Dango launcher UI of a debug build. When only the \
-             proxy's own tools are listed, call `launch_dango`; Slint's tools appear once \
-             Dango runs. After changing code, call `restart_dango`. Prefer `snapshot` over \
-             `get_element_tree` and `press` over `dispatch_key_event`.",
+            "Inspects and drives the Dango launcher UI of a sandboxed debug build, beside \
+             any installed Dango. When only the proxy's own tools are listed, call \
+             `launch_dango`; Slint's tools appear once Dango runs. After changing code, call \
+             `restart_dango`. Prefer `snapshot` over `get_element_tree`, `wait_for` over \
+             polling snapshots, and `logs` to see build output and panics.",
         )
     }
 
@@ -306,7 +374,7 @@ impl ServerHandler for Proxy {
         let mut tools = own_tools();
         if let Some(upstream) = self.upstream.lock().await.as_ref() {
             if let Ok(forwarded) = upstream.list_all_tools().await {
-                tools.extend(forwarded);
+                tools.extend(visible(forwarded));
             }
         }
         Ok(ListToolsResult::with_all_items(tools))
@@ -323,6 +391,8 @@ impl ServerHandler for Proxy {
             RESTART => self.restart().await,
             PRESS => outcome(self.press(arguments).await),
             SNAPSHOT => outcome(self.snapshot(arguments).await),
+            WAIT_FOR => outcome(self.wait_for(arguments).await),
+            LOGS => outcome(self.logs().await),
             _ => {
                 let upstream = self.upstream.lock().await;
                 match upstream.as_ref() {
@@ -336,6 +406,15 @@ impl ServerHandler for Proxy {
         };
         Ok(result.into())
     }
+}
+
+fn wants_snapshot(arguments: &JsonObject) -> bool {
+    arguments.get("snapshot").and_then(Value::as_bool) == Some(true)
+}
+
+fn visible(mut tools: Vec<Tool>) -> Vec<Tool> {
+    tools.retain(|tool| !HIDDEN.contains(&tool.name.as_ref()));
+    tools
 }
 
 fn own_tools() -> Vec<Tool> {
@@ -371,10 +450,37 @@ fn own_tools() -> Vec<Tool> {
                 "type": "object",
                 "properties": {
                     "steps": {"type": "array", "items": {"type": "string"}},
+                    "snapshot": {
+                        "type": "boolean",
+                        "description": "Also return a snapshot after the keys.",
+                    },
                     "windowHandle": window_handle,
                 },
                 "required": ["steps"],
             }),
+        ),
+        tool(
+            WAIT_FOR,
+            "Wait until an element of the Dango window shows whose accessible label \
+             contains `label` and whose value contains `value` (give one or both), then \
+             return a snapshot. Fails after `timeout_ms` (default 5000, at most 30000) \
+             with the last snapshot.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "label": {"type": "string"},
+                    "value": {"type": "string"},
+                    "timeout_ms": {"type": "integer", "minimum": 0},
+                    "windowHandle": window_handle,
+                },
+            }),
+        ),
+        tool(
+            LOGS,
+            "Return the lines added since the previous call to the build and app output \
+             (target/dango-ui-mcp.log) and the sandbox's dango.log. Shows build errors \
+             and panics.",
+            json!({"type": "object"}),
         ),
         tool(
             SNAPSHOT,
@@ -461,6 +567,7 @@ async fn main() {
         checkout: Checkout::new(),
         dango: Mutex::default(),
         port: Mutex::default(),
+        logs: Mutex::default(),
     });
     tokio::spawn(proxy.clone().watch());
     proxy.connect().await;
@@ -468,4 +575,44 @@ async fn main() {
         return;
     };
     let _ = server.waiting().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_key_dispatch_is_hidden() {
+        let forwarded = vec![
+            tool("take_screenshot", "", json!({"type": "object"})),
+            tool("dispatch_key_event", "", json!({"type": "object"})),
+        ];
+        let names: Vec<_> = visible(forwarded)
+            .into_iter()
+            .map(|tool| tool.name.to_string())
+            .collect();
+        assert_eq!(names, ["take_screenshot"]);
+    }
+
+    #[test]
+    fn snapshot_after_press_is_opt_in() {
+        let arguments = |value: Value| match value {
+            Value::Object(map) => map,
+            _ => unreachable!(),
+        };
+        assert!(wants_snapshot(&arguments(json!({"snapshot": true}))));
+        assert!(!wants_snapshot(&arguments(json!({"snapshot": false}))));
+        assert!(!wants_snapshot(&arguments(json!({}))));
+    }
+
+    #[test]
+    fn own_tools_include_the_observers() {
+        let names: Vec<_> = own_tools()
+            .into_iter()
+            .map(|tool| tool.name.to_string())
+            .collect();
+        for name in [WAIT_FOR, LOGS] {
+            assert!(names.iter().any(|n| n == name), "{name} missing");
+        }
+    }
 }

@@ -32,10 +32,10 @@
 
 ## 4. Observation tools
 
-- [ ] 4.1 Add `wait_for` (label or value substring, default 5 s, max 30 s, last snapshot on failure). Verify: unit test of the matching on rendered snapshot elements.
-- [ ] 4.2 Add the `snapshot` option to `press`. Verify: unit test of argument parsing.
-- [ ] 4.3 Add `logs` with per-file offsets over the output log and the sandbox `dango.log`, reading from the start when a file shrinks. Verify: unit test with a temp folder covering "new lines only" and rotation.
-- [ ] 4.4 Hide `dispatch_key_event` from the forwarded tool list and update the server instructions. Verify: unit test of the filter.
+- [x] 4.1 Add `wait_for` (label or value substring, default 5 s, max 30 s, last snapshot on failure). Verify: unit test of the matching on rendered snapshot elements.
+- [x] 4.2 Add the `snapshot` option to `press`. Verify: unit test of argument parsing.
+- [x] 4.3 Add `logs` with per-file offsets over the output log and the sandbox `dango.log`, reading from the start when a file shrinks. Verify: unit test with a temp folder covering "new lines only" and rotation.
+- [x] 4.4 Hide `dispatch_key_event` from the forwarded tool list and update the server instructions. Verify: unit test of the filter.
 
 ## 5. OS tools
 
