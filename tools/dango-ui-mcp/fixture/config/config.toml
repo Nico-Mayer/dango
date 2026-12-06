@@ -1,0 +1,10 @@
+#:schema ./.schemas/config.schema.json
+
+# The sandbox the dango-ui server starts. Kept apart from the installed
+# Dango's alt+space, and not ctrl+alt, which Windows reports for AltGr.
+[launcher]
+hotkey = "alt+shift+space"
+
+# The installed Dango may own CapsLock already.
+[hyperkey]
+enabled = false

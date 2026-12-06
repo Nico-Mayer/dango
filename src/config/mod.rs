@@ -175,7 +175,7 @@ pub struct Launcher {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hotkey: Option<Hotkey>,
     /// Start Dango when you log in, on the machine that reads this file.
-    /// Default false. A development build ignores it.
+    /// Default false. A development build or a sandbox ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autostart: Option<bool>,
     /// Seconds the launcher keeps what you were doing after it is hidden by
@@ -441,6 +441,17 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agent_sandbox_fixture_loads() {
+        let path = std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tools/dango-ui-mcp/fixture/config/config.toml"
+        ));
+        let config = Config::load(path).unwrap();
+        assert!(config.launcher.hotkey.is_some());
+        assert!(config.active_hyperkey().is_none());
+    }
 
     #[test]
     fn a_full_file_parses() {

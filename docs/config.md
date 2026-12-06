@@ -291,7 +291,7 @@ Per-command settings, keyed by command id.
 
 | Setting | Type | Default | Values | Description |
 | --- | --- | --- | --- | --- |
-| `autostart` | boolean |  |  | Start Dango when you log in, on the machine that reads this file. Default false. A development build ignores it. |
+| `autostart` | boolean |  |  | Start Dango when you log in, on the machine that reads this file. Default false. A development build or a sandbox ignores it. |
 | `display` | string |  | `pointer`, `primary` | The display the launcher and its notice open on. "pointer" is the display under the mouse pointer, "primary" is your main display. Default "pointer". |
 | `hotkey` | [Hotkey](#hotkey) |  |  | The chord that summons the launcher. Default alt+space, which is Option+Space on macOS. |
 | `open-list` | boolean |  |  | Show the list of suggestions whenever the prompt is empty, not only after you press Down. Escape on an empty prompt then hides the launcher. Default false. |
