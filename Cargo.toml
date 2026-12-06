@@ -79,6 +79,7 @@ time = { version = "0.3", default-features = false, features = ["formatting", "l
 clipboard-rs = "0.3.5"
 siphasher = "1"
 dirs = "6"
+dunce = "1.0.5"
 notify = "8"
 enigo = { version = "0.6.1", default-features = false }
 minijinja = { version = "2.24", default-features = false, features = ["builtins", "serde", "urlencode"] }

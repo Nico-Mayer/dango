@@ -15,7 +15,9 @@ pub fn dir() -> Option<&'static Path> {
     DIR.get_or_init(|| {
         let dir = PathBuf::from(std::env::var_os(ENV).filter(|value| !value.is_empty())?);
         let _ = std::fs::create_dir_all(&dir);
-        Some(std::fs::canonicalize(&dir).unwrap_or(dir))
+        // `std` gives `\\?\C:\...` on Windows, which cmd.exe refuses as a
+        // working folder, and the agent CLI runs in the cache dir.
+        Some(dunce::canonicalize(&dir).unwrap_or(dir))
     })
     .as_deref()
 }
