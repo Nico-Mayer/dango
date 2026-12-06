@@ -9,7 +9,7 @@
 - [x] 1.5 Set the tray hint to `Dango sandbox` in a sandbox. Verify: `cargo test` on the hint text.
 - [x] 1.6 Document `DANGO_SANDBOX` in `docs/development.md` and the AGENTS.md release-testing facts (`docs/config.md` is generated from the schema and names no environment variable). Verify: the docs test for `docs/config.md` still passes.
 - [ ] 1.7 Windows hand check: with the installed Dango running, start `target/debug/dango` with `DANGO_SANDBOX` set. Both run. A second start with the same sandbox shows its launcher. A copied text lands in the sandbox database (the installed Dango records it on its own). The tray shows two icons with different tooltips.
-- [ ] 1.8 macOS hand check: same as 1.7 on the Mac, plus the lock file and socket sit apart from the installed Dango's.
+- [x] 1.8 macOS hand check: same as 1.7 on the Mac, plus the lock file and socket sit apart from the installed Dango's.
 
 ## 2. Proxy start-up
 
@@ -19,7 +19,7 @@
   - The task prints nothing to stdout before the server's first response.
   - A session in a fresh worktree connects well under 30 s in the Claude Code MCP log.
   - Two worktrees with different proxy source each run their own proxy after a restart.
-- [ ] 2.3 macOS check for 2.2: the task runs from fish, finds the git common dir, and a session in a fresh worktree connects in time.
+- [x] 2.3 macOS check for 2.2: the task runs from fish, finds the git common dir, and a session in a fresh worktree connects in time.
 - [x] 2.4 Cut the AGENTS.md `dango-ui` build facts down to a link to the `agent-ui-tools` spec, keeping only the traps (exe rename on Windows, shared target, prebuild). Verify: no fact repeats a tool behaviour the spec states, or still names the compile-time checkout.
 
 ## 3. Proxy starts a fresh sandbox
