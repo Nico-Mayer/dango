@@ -1,5 +1,5 @@
 [tools]
-node = "24.21.0"
+node = "lts"
 hk = "2.0.0"
 "npm:@fission-ai/openspec" = "latest"
 "aqua:orhun/git-cliff" = "2.14.1"
