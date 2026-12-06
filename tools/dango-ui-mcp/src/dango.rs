@@ -18,8 +18,12 @@ pub struct Checkout {
 }
 
 impl Checkout {
+    /// The checkout the session runs in. One build of this server serves
+    /// every worktree, so the root comes from the working directory, not from
+    /// where the server was compiled.
     pub fn new() -> Self {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let root = find_root(&cwd).unwrap_or(cwd);
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         let log = root.join("target").join("dango-ui-mcp.log");
         Self { root, log }
@@ -119,6 +123,13 @@ impl Checkout {
     }
 }
 
+fn find_root(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|dir| dir.join("tools/dango-ui-mcp/Cargo.toml").is_file())
+        .map(Path::to_path_buf)
+}
+
 /// The single instance socket answers until a killed Dango is fully gone.
 pub async fn wait_until_gone(running: impl Fn() -> bool) {
     for _ in 0..20 {
@@ -126,5 +137,30 @@ pub async fn wait_until_gone(running: impl Fn() -> bool) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_root_is_found_from_a_subfolder() {
+        let checkout = std::env::temp_dir().join(format!("dango-ui-root-{}", std::process::id()));
+        let manifest = checkout.join("tools/dango-ui-mcp");
+        std::fs::create_dir_all(&manifest).unwrap();
+        std::fs::write(manifest.join("Cargo.toml"), "").unwrap();
+        let deep = checkout.join("src/deep");
+        std::fs::create_dir_all(&deep).unwrap();
+
+        assert_eq!(find_root(&deep).as_deref(), Some(checkout.as_path()));
+        assert_eq!(find_root(&checkout).as_deref(), Some(checkout.as_path()));
+
+        std::fs::remove_dir_all(&checkout).unwrap();
+    }
+
+    #[test]
+    fn no_root_outside_a_checkout() {
+        assert_eq!(find_root(Path::new("/")), None);
     }
 }
