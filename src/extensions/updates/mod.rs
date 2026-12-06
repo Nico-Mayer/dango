@@ -41,6 +41,7 @@ const WAKE_EVERY: Duration = Duration::from_secs(10 * 60);
 const CHECKING: &str = "Checking for updates";
 const UP_TO_DATE: &str = "You have the latest version";
 const DEVELOPMENT: &str = "Updates are off in development builds.";
+const SANDBOX: &str = "Updates are off in a sandbox.";
 const STEPS: [&str; 3] = ["Download", "Verify signature", "Restart"];
 const READY: &str = "Ready to restart";
 
@@ -72,8 +73,8 @@ pub struct UpdatesExtension {
 struct Inner {
     source: Arc<dyn UpdateSource>,
     current: String,
-    /// False in a development build, which never asks for an update.
-    enabled: bool,
+    /// Why this build never asks for an update, shown by "Check for Updates".
+    off: Option<&'static str>,
     runtime: Handle,
     runner: Option<Arc<dyn Runner>>,
     tasks: Arc<Tasks>,
@@ -87,11 +88,22 @@ struct Inner {
     view: Mutex<Option<Arc<InvocationContext>>>,
 }
 
+/// Development and sandboxed builds never ask for an update.
+pub fn off_reason(development: bool, sandbox: bool) -> Option<&'static str> {
+    if development {
+        Some(DEVELOPMENT)
+    } else if sandbox {
+        Some(SANDBOX)
+    } else {
+        None
+    }
+}
+
 impl UpdatesExtension {
     pub fn new(
         source: Arc<dyn UpdateSource>,
         current: impl Into<String>,
-        enabled: bool,
+        off: Option<&'static str>,
         runtime: Handle,
         runner: Option<Arc<dyn Runner>>,
         tasks: Arc<Tasks>,
@@ -101,7 +113,7 @@ impl UpdatesExtension {
             inner: Arc::new(Inner {
                 source,
                 current: current.into(),
-                enabled,
+                off,
                 runtime,
                 runner,
                 tasks,
@@ -115,7 +127,7 @@ impl UpdatesExtension {
 }
 
 /// Checks shortly after activation and then every few hours, until stopped.
-/// Starts nothing in a development build.
+/// Starts nothing in a development or sandboxed build.
 struct Schedule {
     inner: Arc<Inner>,
     stopped: Arc<AtomicBool>,
@@ -123,7 +135,7 @@ struct Schedule {
 
 impl Service for Schedule {
     fn start(&self) -> ActivationResult {
-        if !self.inner.enabled {
+        if self.inner.off.is_some() {
             return Ok(());
         }
         let inner = self.inner.clone();
@@ -212,8 +224,8 @@ impl Inner {
     }
 
     async fn check_view(&self, ctx: &InvocationContext) {
-        if !self.enabled {
-            ctx.push_view(detail(DEVELOPMENT.into(), false, vec![]));
+        if let Some(off) = self.off {
+            ctx.push_view(detail(off.into(), false, vec![]));
             return;
         }
         ctx.push_view(detail(CHECKING.into(), true, vec![]));
@@ -569,10 +581,10 @@ mod tests {
     }
 
     fn fixture(source: FakeSource) -> Fixture {
-        build(source, true)
+        build(source, None)
     }
 
-    fn build(source: FakeSource, enabled: bool) -> Fixture {
+    fn build(source: FakeSource, off: Option<&'static str>) -> Fixture {
         let source = Arc::new(source);
         let views = Arc::new(Recorded::default());
         let starts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -582,7 +594,7 @@ mod tests {
         let extension = UpdatesExtension::new(
             source.clone(),
             "0.4.0",
-            enabled,
+            off,
             Handle::current(),
             Some(Arc::new(FixedRunner {
                 views: views.clone(),
@@ -758,7 +770,7 @@ mod tests {
         let extension = UpdatesExtension::new(
             source.clone(),
             "0.4.0",
-            true,
+            None,
             Handle::current(),
             Some(Arc::new(DismissedRunner)),
             Tasks::new(|_| {}),
@@ -1064,7 +1076,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_development_build_never_asks() {
-        let fixture = build(FakeSource::finding("0.5.0"), false);
+        let fixture = build(FakeSource::finding("0.5.0"), off_reason(true, false));
         fixture.extension.services()[0].start().unwrap();
         tokio::time::sleep(FIRST_CHECK_AFTER * 2).await;
         assert_eq!(
@@ -1072,6 +1084,23 @@ mod tests {
             "Updates are off in development builds."
         );
         assert_eq!(fixture.source.checks(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sandboxed_build_never_asks() {
+        let fixture = build(FakeSource::finding("0.5.0"), off_reason(false, true));
+        fixture.extension.services()[0].start().unwrap();
+        tokio::time::sleep(FIRST_CHECK_AFTER * 2).await;
+        assert_eq!(
+            fixture.check_view().await.last().markdown,
+            "Updates are off in a sandbox."
+        );
+        assert_eq!(fixture.source.checks(), 0);
+    }
+
+    #[test]
+    fn a_normal_release_build_asks() {
+        assert_eq!(off_reason(false, false), None);
     }
 
     #[test]

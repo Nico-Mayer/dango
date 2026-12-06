@@ -7,9 +7,9 @@ use auto_launch::{AutoLaunch, AutoLaunchBuilder, MacOSLaunchMode, WindowsEnableM
 const APP_NAME: &str = "Dango";
 
 pub fn apply(enabled: bool) -> Result<(), String> {
-    if cfg!(debug_assertions) {
+    if let Some(reason) = ignored(cfg!(debug_assertions), crate::sandbox::active()) {
         if enabled {
-            crate::log::append("autostart: ignored in a development build");
+            crate::log::append(reason);
         }
         return Ok(());
     }
@@ -21,6 +21,18 @@ pub fn apply(enabled: bool) -> Result<(), String> {
         Ok(true) => manager.disable().map_err(|error| disable_failure(&error)),
         Ok(false) => Ok(()),
         Err(error) => Err(disable_failure(&error)),
+    }
+}
+
+/// Development and sandboxed runs never touch the login entry, or it would
+/// point at a build folder.
+fn ignored(development: bool, sandbox: bool) -> Option<&'static str> {
+    if development {
+        Some("autostart: ignored in a development build")
+    } else if sandbox {
+        Some("autostart: ignored in a sandbox")
+    } else {
+        None
     }
 }
 
@@ -61,6 +73,19 @@ mod tests {
     fn a_development_build_never_writes_a_login_entry() {
         assert_eq!(apply(true), Ok(()));
         assert_eq!(apply(false), Ok(()));
+    }
+
+    #[test]
+    fn a_sandboxed_release_build_is_ignored() {
+        assert_eq!(
+            ignored(false, true),
+            Some("autostart: ignored in a sandbox")
+        );
+        assert_eq!(ignored(false, false), None);
+        assert_eq!(
+            ignored(true, true),
+            Some("autostart: ignored in a development build")
+        );
     }
 
     #[test]

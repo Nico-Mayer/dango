@@ -2815,6 +2815,12 @@ mod detail_body {
     }
 }
 
+#[test]
+fn the_tray_names_a_sandbox() {
+    assert_eq!(super::tray_hint(true), "Dango sandbox");
+    assert_eq!(super::tray_hint(false), "Dango");
+}
+
 mod thumbnail_refresh {
     use super::*;
 

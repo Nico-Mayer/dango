@@ -323,7 +323,7 @@ pub fn run() {
     let notice = create_notice();
     let tray = Tray::new().expect("the tray icon");
     tray.set_image(tray_icon());
-    tray.set_hint("Dango".into());
+    tray.set_hint(tray_hint(crate::sandbox::active()).into());
 
     let renderer = Rc::new(RefCell::new(Renderer::new(&window)));
     let weak = window.as_weak();
@@ -495,6 +495,14 @@ fn reveal_after_draw(
             platform.lock().unwrap().reveal(handle);
         }
     });
+}
+
+fn tray_hint(sandbox: bool) -> &'static str {
+    if sandbox {
+        "Dango sandbox"
+    } else {
+        "Dango"
+    }
 }
 
 fn tray_icon() -> slint::Image {

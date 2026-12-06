@@ -396,7 +396,7 @@ fn build_services(
     let updates = Arc::new(UpdatesExtension::new(
         startup.updates.clone(),
         env!("CARGO_PKG_VERSION"),
-        !cfg!(debug_assertions),
+        updates::off_reason(cfg!(debug_assertions), crate::sandbox::active()),
         startup.runtime.clone(),
         Some(Arc::new(ViewRunner {
             core: core.clone(),
