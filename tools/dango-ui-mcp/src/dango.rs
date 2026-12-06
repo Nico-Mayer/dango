@@ -103,6 +103,14 @@ impl Checkout {
         command.spawn()
     }
 
+    /// Dango opens its database only after taking the instance lock. A show
+    /// request sent before that can take the lock itself, and the spawned
+    /// build exits: macOS can hold a fresh debug exe back longer than one
+    /// poll before `main` runs.
+    pub fn holds_instance(&self) -> bool {
+        self.sandbox().join("data").join("dango.sqlite").exists()
+    }
+
     /// Starts the exe again in the same sandbox. Dango's single instance
     /// hands that to the running one, which shows the launcher.
     pub fn show(&self) -> io::Result<()> {

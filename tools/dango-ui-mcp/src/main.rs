@@ -152,6 +152,9 @@ impl Proxy {
                     self.checkout.log_tail(20)
                 ));
             }
+            if !self.checkout.holds_instance() {
+                continue;
+            }
             self.show().await;
             if self.connect().await || self.connected().await {
                 return text(format!(
