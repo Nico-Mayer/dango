@@ -6,10 +6,10 @@ Tools are pinned in `mise.toml`. After cloning:
 
 ```sh
 mise install
-hk install --mise
 ```
 
-The second command registers git hooks for this clone. Committing runs
+Afterwards it registers git hooks for this clone and syncs the agent setup
+(skills, MCP servers, plugins). Committing runs
 `cargo fmt` on the staged Rust files and stages the result. Pushing runs
 `cargo clippy --all-targets -- -D warnings`, the same check CI runs, and aborts
 the push if it fails. `mise run check` runs the same checks on every file.

@@ -78,5 +78,5 @@ skills.auto_sync = true
 [hooks]
 postinstall = [
   "mise run skills:sync",
-  "hk install",
+  "hk install --mise",
 ]
