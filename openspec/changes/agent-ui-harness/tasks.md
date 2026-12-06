@@ -7,7 +7,7 @@
 - [x] 1.3 Skip autostart in a sandbox with the log line `autostart: ignored in a sandbox`, in release builds too. Verify: `cargo test` on the decision and the log text.
 - [x] 1.4 Skip update checks in a sandbox, and show `Updates are off in a sandbox.` from "Check for Updates". Verify: `cargo test` on the decision and the shown text.
 - [x] 1.5 Set the tray hint to `Dango sandbox` in a sandbox. Verify: `cargo test` on the hint text.
-- [ ] 1.6 Document `DANGO_SANDBOX` where `DANGO_CONFIG_DIR` is documented (`docs/config.md`, the AGENTS.md release-testing facts). Verify: the docs test for `docs/config.md` passes.
+- [x] 1.6 Document `DANGO_SANDBOX` in `docs/development.md` and the AGENTS.md release-testing facts (`docs/config.md` is generated from the schema and names no environment variable). Verify: the docs test for `docs/config.md` still passes.
 - [ ] 1.7 Windows hand check: with the installed Dango running, start `target/debug/dango` with `DANGO_SANDBOX` set. Both run. A second start with the same sandbox shows its launcher. A copied text lands only in the sandbox history. The tray shows two icons with different tooltips.
 - [ ] 1.8 macOS hand check: same as 1.7 on the Mac, plus the lock file and socket sit apart from the installed Dango's.
 

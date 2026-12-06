@@ -31,6 +31,11 @@ Releases come from CI (see below). To build an installer locally, run
 `mise run package`. Starting Dango again
 while it runs shows the launcher.
 
+To run a build beside your installed Dango, set `DANGO_SANDBOX` to a folder.
+Config, data, and cache then live in its `config/`, `data/`, and `cache/`
+subfolders, the sandbox counts as its own instance, and it never touches the
+login entry or installs updates. It wins over `DANGO_CONFIG_DIR`.
+
 ## Config files
 
 Dango writes a schema for each of its files into `.schemas/` in the config
