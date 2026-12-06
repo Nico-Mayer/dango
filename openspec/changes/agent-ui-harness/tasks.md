@@ -2,8 +2,8 @@
 
 ## 1. Sandboxed instance
 
-- [ ] 1.1 Add the sandbox lookup and route `config_dir`, `data_dir` and `cache_dir` through it (`<dir>/config`, `data`, `cache`; wins over `DANGO_CONFIG_DIR`). Verify: `cargo test` covers the paths with and without a sandbox and with both variables set.
-- [ ] 1.2 Give a sandboxed instance its own lock and socket name, `com.nimayer.dango.sandbox-<hex>` from `DefaultHasher::new()` over the canonical path. Verify: `cargo test` shows the name is the same for one path, differs between paths, and differs from the normal name.
+- [x] 1.1 Add the sandbox lookup and route `config_dir`, `data_dir` and `cache_dir` through it (`<dir>/config`, `data`, `cache`; wins over `DANGO_CONFIG_DIR`). Verify: `cargo test` covers the paths with and without a sandbox and with both variables set.
+- [x] 1.2 Give a sandboxed instance its own lock and socket name, `com.nimayer.dango.sandbox-<hex>` from `DefaultHasher::new()` over the canonical path. Verify: `cargo test` shows the name is the same for one path, differs between paths, and differs from the normal name.
 - [ ] 1.3 Skip autostart in a sandbox with the log line `autostart: ignored in a sandbox`, in release builds too. Verify: `cargo test` on the decision and the log text.
 - [ ] 1.4 Skip update checks in a sandbox, and show `Updates are off in a sandbox.` from "Check for Updates". Verify: `cargo test` on the decision and the shown text.
 - [ ] 1.5 Set the tray hint to `Dango sandbox` in a sandbox. Verify: `cargo test` on the hint text.

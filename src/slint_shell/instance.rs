@@ -1,5 +1,5 @@
-//! One Dango per user. A second launch asks the running one to show the
-//! launcher and exits, so starting Dango again is a way to summon it.
+//! One Dango per user and sandbox. A second launch asks the running one to
+//! show the launcher and exits, so starting Dango again is a way to summon it.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::sync::Arc;
@@ -7,7 +7,9 @@ use std::sync::Arc;
 use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions, Stream};
 use single_instance::SingleInstance;
 
-pub const NAME: &str = crate::app::IDENTIFIER;
+pub fn name() -> String {
+    crate::sandbox::instance_name(crate::app::IDENTIFIER, crate::sandbox::dir())
+}
 
 const SHOW: &str = "show";
 
@@ -18,7 +20,7 @@ pub fn claim() -> Option<SingleInstance> {
         crate::log::append("cannot take the single instance lock: no data directory");
         return None;
     };
-    let lock = match SingleInstance::new(&crate::platform::instance_lock(NAME, &data_dir)) {
+    let lock = match SingleInstance::new(&crate::platform::instance_lock(&name(), &data_dir)) {
         Ok(lock) => lock,
         Err(error) => {
             crate::log::append(&format!("cannot take the single instance lock: {error}"));

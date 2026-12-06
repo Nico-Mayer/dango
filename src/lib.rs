@@ -14,6 +14,7 @@ mod opener;
 pub mod platform;
 pub mod protocol;
 pub mod ranking;
+pub mod sandbox;
 pub mod search;
 pub mod shell;
 mod slint_shell;

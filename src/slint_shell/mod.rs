@@ -304,7 +304,7 @@ fn select_backend() -> Result<(), slint::PlatformError> {
 
 pub fn run() {
     let Some(instance) = instance::claim() else {
-        if let Err(error) = instance::signal(instance::NAME) {
+        if let Err(error) = instance::signal(&instance::name()) {
             eprintln!("[dango] another Dango runs but did not answer: {error}");
         }
         return;
@@ -387,7 +387,7 @@ pub fn run() {
         connect(&window, &tray, &core, renderer, launcher);
         {
             let core = core.clone();
-            if let Err(error) = instance::listen(instance::NAME, move || core.show(None, true)) {
+            if let Err(error) = instance::listen(&instance::name(), move || core.show(None, true)) {
                 eprintln!("[dango] a second launch cannot reach this one: {error}");
             }
         }

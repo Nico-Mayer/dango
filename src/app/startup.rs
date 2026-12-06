@@ -49,12 +49,18 @@ pub struct Startup {
 
 /// Where cached icons, favicons, and clipboard images live.
 pub fn cache_dir() -> PathBuf {
+    if let Some(sandbox) = crate::sandbox::dir() {
+        return crate::sandbox::cache_dir(sandbox);
+    }
     dirs::cache_dir()
         .map(|dir| dir.join(IDENTIFIER))
         .unwrap_or_else(std::env::temp_dir)
 }
 
 pub fn data_dir() -> Option<PathBuf> {
+    if let Some(sandbox) = crate::sandbox::dir() {
+        return Some(crate::sandbox::data_dir(sandbox));
+    }
     dirs::data_dir().map(|dir| dir.join(IDENTIFIER))
 }
 
